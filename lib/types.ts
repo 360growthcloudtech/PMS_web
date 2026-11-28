@@ -1,0 +1,328 @@
+// Domain model for the PMS proof of concept.
+// Every portal reads from the same centralized data layer in `lib/data`.
+
+export type PortalKey = "patient" | "doctor" | "super-admin"
+
+export type Role =
+  | "super_admin"
+  | "admin"
+  | "manager"
+  | "doctor"
+  | "therapist"
+  | "counsellor"
+  | "pharmacist"
+  | "receptionist"
+
+export type ProcedureCategory = "Hair" | "Aesthetic" | "Skin" | "Laser" | "Wellness"
+
+export type RoomType = "Consultation" | "Procedure" | "Laser" | "OT" | "Hair Transplant"
+
+export interface Branch {
+  id: string
+  name: string
+  code: string
+  city: string
+  address: string
+  phone: string
+  manager: string
+  openingHours: string
+  status: "Active" | "Onboarding" | "Inactive"
+  email?: string
+  gstin?: string
+  whatsappNumber?: string
+  /** Per-day opening hours; falls back to `openingHours` when absent. */
+  hours?: BranchHours[]
+}
+
+export interface BranchHours {
+  day: "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun"
+  open: string
+  close: string
+  closed: boolean
+}
+
+export interface Staff {
+  id: string
+  name: string
+  role: Role
+  branchId: string
+  phone: string
+  email: string
+  speciality?: string
+  qualification?: string
+  experience: number
+  fee?: number
+  timings?: string
+  workingDays?: string
+  procedures?: string[]
+  rating: number
+  status: "Active" | "On Leave" | "Inactive"
+  joinedOn: string
+}
+
+export interface Patient {
+  id: string
+  uhid: string
+  name: string
+  gender: "Female" | "Male" | "Other"
+  age: number
+  dob: string
+  phone: string
+  email: string
+  branchId: string
+  city: string
+  bloodGroup: string
+  registeredOn: string
+  lastVisit: string
+  source: "Walk-in" | "Online Link" | "QR Code" | "Referral" | "Instagram" | "Google" | "Migrated"
+  tags: string[]
+  allergies: string
+  loyaltyPoints: number
+  pendingDue: number
+  totalSpent: number
+  visits: number
+  status: "Active" | "Inactive"
+}
+
+export interface Procedure {
+  id: string
+  name: string
+  category: ProcedureCategory
+  price: number
+  duration: number
+  roomType: RoomType
+  consumables: { itemId: string; qty: number }[]
+  gst: number
+  active: boolean
+}
+
+export interface Room {
+  id: string
+  name: string
+  branchId: string
+  type: RoomType
+  equipment: string
+  status: "Available" | "Occupied" | "Cleaning" | "Maintenance"
+}
+
+export type AppointmentStatus =
+  | "Booked"
+  | "Confirmed"
+  | "Arrived"
+  | "Waiting"
+  | "In Session"
+  | "Completed"
+  | "Cancelled"
+  | "No Show"
+
+export interface Appointment {
+  id: string
+  patientId: string
+  doctorId: string
+  therapistId?: string
+  procedureId: string
+  branchId: string
+  roomId: string
+  date: string
+  start: string
+  end: string
+  status: AppointmentStatus
+  type: "Consultation" | "Procedure" | "Follow-up"
+  source: "Online" | "Walk-in" | "Phone" | "WhatsApp"
+  arrivedAt?: string
+}
+
+export type PaymentMode = "Cash" | "Card" | "UPI" | "Package"
+
+export interface InvoiceItem {
+  description: string
+  category: ProcedureCategory | "Consultation" | "Product"
+  qty: number
+  rate: number
+  gst: number
+}
+
+export interface Invoice {
+  id: string
+  number: string
+  patientId: string
+  branchId: string
+  doctorId: string
+  date: string
+  items: InvoiceItem[]
+  subtotal: number
+  gstAmount: number
+  discount: number
+  loyaltyRedeemed: number
+  total: number
+  paid: number
+  mode: PaymentMode
+  status: "Paid" | "Partial" | "Pending"
+  category: InvoiceItem["category"]
+}
+
+export interface PatientPackage {
+  id: string
+  patientId: string
+  branchId: string
+  name: string
+  procedureId: string
+  totalSessions: number
+  usedSessions: number
+  purchasedOn: string
+  validTill: string
+  amount: number
+}
+
+export interface LoyaltyTxn {
+  id: string
+  patientId: string
+  date: string
+  type: "Earned" | "Redeemed" | "Bonus" | "Expired"
+  points: number
+  reference: string
+  balance: number
+}
+
+export interface InventoryItem {
+  id: string
+  name: string
+  sku: string
+  category: "Injectable" | "Topical" | "Disposable" | "Laser Consumable" | "Hair Care" | "Retail"
+  unit: string
+  stock: number
+  reorderLevel: number
+  unitCost: number
+  branchId: string
+  expiry: string
+  supplier: string
+}
+
+export interface ConsumableUsage {
+  id: string
+  date: string
+  itemId: string
+  qty: number
+  patientId: string
+  staffId: string
+  procedureId: string
+  branchId: string
+}
+
+export interface ClinicalNote {
+  id: string
+  patientId: string
+  authorId: string
+  date: string
+  time: string
+  type: "Consultation" | "Session" | "Counselling"
+  title: string
+  text: string
+}
+
+export interface Prescription {
+  id: string
+  patientId: string
+  doctorId: string
+  date: string
+  diagnosis: string
+  medicines: { name: string; dosage: string; frequency: string; duration: string }[]
+  advice: string
+}
+
+export interface Consent {
+  id: string
+  patientId: string
+  procedureId: string
+  date: string
+  status: "Signed" | "Pending"
+  signedVia: "Tablet" | "Online Link" | "Paper Upload"
+  witness: string
+}
+
+export interface ClinicalPhoto {
+  id: string
+  patientId: string
+  procedureId: string
+  date: string
+  label: "Before" | "After" | "Progress"
+  area: string
+  hue: number
+}
+
+export interface DietChart {
+  id: string
+  patientId: string
+  doctorId: string
+  date: string
+  title: string
+  goal: string
+  meals: { time: string; items: string }[]
+}
+
+export interface MessageTemplate {
+  id: string
+  name: string
+  category: "Utility" | "Marketing" | "Authentication"
+  trigger: string
+  body: string
+  status: "Approved" | "Pending" | "Rejected"
+  language: string
+  enabled: boolean
+  sent: number
+  delivered: number
+  read: number
+}
+
+export interface MessageLog {
+  id: string
+  templateId: string
+  patientId: string
+  branchId: string
+  channel: "WhatsApp" | "SMS" | "Email"
+  sentAt: string
+  status: "Sent" | "Delivered" | "Read" | "Failed"
+}
+
+export interface Feedback {
+  id: string
+  patientId: string
+  doctorId: string
+  branchId: string
+  date: string
+  rating: number
+  comment: string
+  sentToGoogle: boolean
+  status: "New" | "Reviewed" | "Actioned"
+}
+
+export interface Attendance {
+  id: string
+  staffId: string
+  branchId: string
+  date: string
+  checkIn: string
+  checkOut: string
+  status: "Present" | "Absent" | "Leave" | "Half Day"
+  available: boolean
+}
+
+export interface AuditLog {
+  id: string
+  timestamp: string
+  user: string
+  role: Role | "patient"
+  action: "Viewed" | "Created" | "Updated" | "Deleted" | "Exported" | "Login" | "Signed"
+  entity: string
+  entityId: string
+  branchId: string
+  ip: string
+}
+
+export interface AppNotification {
+  id: string
+  title: string
+  description: string
+  time: string
+  kind: "info" | "warning" | "success"
+}
