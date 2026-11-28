@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Skinfinity Derma — Patient Management System (POC)
 
-## Getting Started
-
-First, run the development server:
+UI-only proof of concept of the PMS described in `Patient_Management_System_Proposal.pdf`.
+One Next.js app serves three portals over a single, centralised (dummy) data layer.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `/` and pick a portal, or use `/login` for the patient OTP / staff sign-in mock.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Portals
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Portal | Route | Signed in as | Highlights |
+| --- | --- | --- | --- |
+| Patient | `/patient` | Ananya Sharma | Online booking with live slot availability, records (prescriptions, photos, diet charts, consents), bills & packages, loyalty card, feedback → Google review |
+| Doctor | `/doctor` | Dr. Meera Kapoor | Today view with "now seeing" + quick notes, live queue, schedule (day/week/month), patient charts, prescription builder, performance |
+| Super Admin | `/super-admin` | Vikram Malhotra | Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
 
-## Learn More
+Use the branch switcher in the header to change branch or view "All branches", and ⌘K / Ctrl+K to search patients and pages.
 
-To learn more about Next.js, take a look at the following resources:
+## Structure
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+lib/data/          Centralised dummy data — the only place to swap in real APIs
+  master.ts        branches, staff, procedures, rooms, inventory, WhatsApp templates
+  generated.ts     seeded patients, appointments, invoices, packages, loyalty, clinical records…
+  index.ts         lookups, selectors and report aggregates used by every portal
+lib/types.ts       domain model
+lib/navigation.ts  sidebar config for all three portals
+components/
+  modules/         page-level modules (admin = Super Admin operations, doctor, patient, super-admin, shared patient chart)
+  shell/           sidebar + header shared by all portals
+  data-grid.tsx    AG Grid Community wrapper themed with the shadcn tokens (light/dark)
+  appointment-store.tsx  in-session state so bookings/status changes show across screens
+  ui/              shadcn/ui components
+app/               thin route files
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Notes
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- All data is generated deterministically (seeded PRNG, fixed "today" of 12 Oct 2026, 12:30 PM) so server and client renders match and Cache Components prerendering stays valid.
+- Changes (new bookings, status updates, notes) live in memory for the session only.
+- CSV export uses AG Grid Community; Excel/PDF buttons are placeholders for server-side export (AG Grid's Excel export is an Enterprise feature).
+- Stack: Next.js 16 (App Router, Cache Components), React 19, Tailwind CSS 4, shadcn/ui (Radix), AG Grid Community 36, Recharts.
