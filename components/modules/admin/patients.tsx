@@ -2,8 +2,11 @@
 
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
+import dayjs from "dayjs"
+import { Select as MantineSelect, TextInput } from "@mantine/core"
+import { DatePickerInput } from "@mantine/dates"
 import type { ColDef } from "ag-grid-community"
-import { CircleAlert, Link2, QrCode, UserPlus, Users } from "lucide-react"
+import { Cake, CircleAlert, Link2, QrCode, UserPlus, Users } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
@@ -23,7 +26,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { addDays, branches, branchName, inBranch, patients, TODAY } from "@/lib/data"
+import { addDays, branches, branchName, inBranch, isBirthdayInCurrentMonth, patients, TODAY } from "@/lib/data"
 import { formatINRCompact, formatNumber } from "@/lib/format"
 import type { Patient } from "@/lib/types"
 
@@ -55,8 +58,10 @@ function RegisterPatientDialog({ defaultBranch }: { defaultBranch: string }) {
   const [open, setOpen] = useState(false)
   const [phone, setPhone] = useState("")
   const [name, setName] = useState("")
+  const [dob, setDob] = useState("")
   const digits = phone.replace(/\D/g, "").slice(-10)
   const duplicate = digits.length === 10 ? patients.find((p) => p.phone.replace(/\D/g, "").endsWith(digits)) : undefined
+  const birthdayMonth = isBirthdayInCurrentMonth(dob)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -71,10 +76,15 @@ function RegisterPatientDialog({ defaultBranch }: { defaultBranch: string }) {
           <DialogDescription>Front-desk entry. Duplicate check runs on the mobile number as you type.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="phone">Mobile number *</Label>
-            <Input id="phone" placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <p className="text-xs text-muted-foreground">Try {patients[3].phone} to see the duplicate check.</p>
+          <div className="space-y-1 sm:col-span-2">
+            <TextInput
+              label="Mobile number"
+              required
+              placeholder="+91 98765 43210"
+              value={phone}
+              onChange={(e) => setPhone(e.currentTarget.value)}
+              description={`Try ${patients[3].phone} to see the duplicate check.`}
+            />
           </div>
           {duplicate && (
             <Alert variant="destructive" className="sm:col-span-2">
@@ -86,66 +96,45 @@ function RegisterPatientDialog({ defaultBranch }: { defaultBranch: string }) {
               </AlertDescription>
             </Alert>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="name">Full name *</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" />
-          </div>
-          <div className="space-y-2">
-            <Label>Gender</Label>
-            <Select defaultValue="Female">
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["Female", "Male", "Other"].map((g) => (
-                  <SelectItem key={g} value={g}>
-                    {g}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="dob">Date of birth</Label>
-            <Input id="dob" type="date" />
-          </div>
-          <div className="space-y-2">
-            <Label>Branch</Label>
-            <Select defaultValue={defaultBranch === "all" ? branches[0].id : defaultBranch}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {branches.filter((b) => b.status === "Active").map((b) => (
-                  <SelectItem key={b.id} value={b.id}>
-                    {b.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>How did they hear about us?</Label>
-            <Select defaultValue="Walk-in">
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["Walk-in", "Referral", "Instagram", "Google", "Online Link", "QR Code"].map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="allergies">Known allergies / medical history</Label>
-            <Input id="allergies" placeholder="e.g. Lidocaine, diabetes" />
+          <TextInput label="Full name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput label="Email" type="email" placeholder="name@example.com" />
+          <MantineSelect
+            label="Gender"
+            defaultValue="Female"
+            data={["Female", "Male", "Other"]}
+            comboboxProps={{ withinPortal: false }}
+          />
+          <DatePickerInput
+            label="Date of birth"
+            placeholder="Pick date of birth"
+            value={dob ? dayjs(dob).toDate() : null}
+            onChange={(d) => setDob(d ? dayjs(d).format("YYYY-MM-DD") : "")}
+            valueFormat="DD MMM YYYY"
+            popoverProps={{ withinPortal: false }}
+          />
+          {birthdayMonth && (
+            <Alert className="sm:col-span-2 border-rose-500/40 bg-rose-500/10">
+              <Cake className="text-rose-500" />
+              <AlertTitle>Birthday falls in the current month!</AlertTitle>
+              <AlertDescription>
+                {name || "This client"} has a birthday this month — welcome them with the Skinfinity Birthday Privilege offer.
+              </AlertDescription>
+            </Alert>
+          )}
+          <MantineSelect
+            label="Branch"
+            defaultValue={defaultBranch === "all" ? branches[0].id : defaultBranch}
+            data={branches.filter((b) => b.status === "Active").map((b) => ({ value: b.id, label: b.name }))}
+            comboboxProps={{ withinPortal: false }}
+          />
+          <MantineSelect
+            label="How did they hear about us?"
+            defaultValue="Walk-in"
+            data={["Walk-in", "Referral", "Instagram", "Google", "Online Link", "QR Code"]}
+            comboboxProps={{ withinPortal: false }}
+          />
+          <div className="sm:col-span-2">
+            <TextInput label="Known allergies / medical history" placeholder="e.g. Lidocaine, diabetes" />
           </div>
         </div>
         <DialogFooter>

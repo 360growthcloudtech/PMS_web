@@ -1,18 +1,19 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { Select as MantineSelect } from "@mantine/core"
 import type { ColDef } from "ag-grid-community"
 import { useAppointments } from "@/components/appointment-store"
 import { AppointmentSheet } from "@/components/appointment-sheet"
-import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
+import { BookAppointmentDialog, type BookingSlotPrefill } from "@/components/book-appointment-dialog"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
+import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
 import { dateFormatter, PatientIdCell, StatusCell, timeFormatter } from "@/components/grid-cells"
 import { PageHeader } from "@/components/page-header"
 import { ScheduleCalendar, type CalendarView, type ResourceMode } from "@/components/schedule-calendar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { addDays, branches, branchName, getRoom, procedureName, staffName, TODAY } from "@/lib/data"
 import type { Appointment } from "@/lib/types"
 
@@ -22,14 +23,23 @@ export function AppointmentsModule({ base }: { base: string }) {
   const [localBranch, setLocalBranch] = useState(branches[0].id)
   const calBranch = branch === "all" ? localBranch : branch
   const [date, setDate] = useState(TODAY)
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    from: addDays(TODAY, -7),
+    to: addDays(TODAY, 14),
+  })
   const [view, setView] = useState<CalendarView>("day")
-  const [resource, setResource] = useState<ResourceMode>("doctor")
+  const [resource, setResource] = useState<ResourceMode>("both")
   const [selected, setSelected] = useState<Appointment | null>(null)
+  const [bookOpen, setBookOpen] = useState(false)
+  const [slotPrefill, setSlotPrefill] = useState<BookingSlotPrefill | null>(null)
 
-  const branchAppts = useMemo(() => appointments.filter((a) => a.branchId === calBranch), [appointments, calBranch])
+  const branchAppts = useMemo(
+    () => appointments.filter((a) => a.branchId === calBranch && a.date >= dateRange.from && a.date <= dateRange.to),
+    [appointments, calBranch, dateRange]
+  )
   const listRows = useMemo(
-    () => appointments.filter((a) => (branch === "all" || a.branchId === branch) && a.date >= addDays(TODAY, -7) && a.date <= addDays(TODAY, 14)),
-    [appointments, branch]
+    () => appointments.filter((a) => (branch === "all" || a.branchId === branch) && a.date >= dateRange.from && a.date <= dateRange.to),
+    [appointments, branch, dateRange]
   )
 
   const columnDefs = useMemo<ColDef<Appointment>[]>(
@@ -52,8 +62,19 @@ export function AppointmentsModule({ base }: { base: string }) {
     <>
       <PageHeader
         title="Appointments"
-        description="Calendar by doctor, therapist or room. Double-booking a room, doctor or therapist is blocked automatically."
-        actions={<BookAppointmentDialog branchId={calBranch} defaultDate={date} />}
+        description="Single calendar for Doctors & Therapists, colour-coded by category or status. Hover any event for details or click an empty slot to book."
+        actions={
+          <BookAppointmentDialog
+            branchId={calBranch}
+            defaultDate={date}
+            open={bookOpen}
+            onOpenChange={(o) => {
+              setBookOpen(o)
+              if (!o) setSlotPrefill(null)
+            }}
+            initialSlot={slotPrefill}
+          />
+        }
       />
       <Tabs defaultValue="calendar">
         <div className="flex flex-wrap items-center gap-2">
@@ -61,6 +82,15 @@ export function AppointmentsModule({ base }: { base: string }) {
             <TabsTrigger value="calendar">Calendar</TabsTrigger>
             <TabsTrigger value="list">List</TabsTrigger>
           </TabsList>
+          <DateRangeFilter
+            value={dateRange}
+            onChange={(next) => {
+              setDateRange(next)
+              if (date < next.from || date > next.to) {
+                setDate(TODAY >= next.from && TODAY <= next.to ? TODAY : next.from)
+              }
+            }}
+          />
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {branch === "all" && (
               <Select value={localBranch} onValueChange={setLocalBranch}>
@@ -76,12 +106,20 @@ export function AppointmentsModule({ base }: { base: string }) {
                 </SelectContent>
               </Select>
             )}
-            <span className="text-xs text-muted-foreground">Columns by</span>
-            <ToggleGroup type="single" variant="outline" size="sm" value={resource} onValueChange={(v) => v && setResource(v as ResourceMode)}>
-              <ToggleGroupItem value="doctor">Doctor</ToggleGroupItem>
-              <ToggleGroupItem value="therapist">Therapist</ToggleGroupItem>
-              <ToggleGroupItem value="room">Room / OT</ToggleGroupItem>
-            </ToggleGroup>
+            <MantineSelect
+              size="xs"
+              aria-label="Show resources"
+              value={resource}
+              onChange={(v) => v && setResource(v as ResourceMode)}
+              data={[
+                { value: "both", label: "Doctors & Therapists" },
+                { value: "doctor", label: "Doctors only" },
+                { value: "therapist", label: "Therapists only" },
+                { value: "room", label: "Rooms & OT" },
+              ]}
+              allowDeselect={false}
+              className="w-44"
+            />
           </div>
         </div>
         <TabsContent value="calendar" className="mt-2">
@@ -94,6 +132,10 @@ export function AppointmentsModule({ base }: { base: string }) {
             onViewChange={setView}
             resource={resource}
             onSelect={setSelected}
+            onSlotClick={(slot) => {
+              setSlotPrefill(slot)
+              setBookOpen(true)
+            }}
           />
         </TabsContent>
         <TabsContent value="list" className="mt-2">

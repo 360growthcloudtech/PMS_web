@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react"
 import type { ColDef } from "ag-grid-community"
-import { Banknote, Check, ChevronsUpDown, CreditCard, Gift, IndianRupee, Package, Plus, Receipt, Smartphone, Trash2, Wallet } from "lucide-react"
+import { Banknote, Check, ChevronsUpDown, CreditCard, Gift, Globe, IndianRupee, KeyRound, Package, Plus, Receipt, ShieldCheck, Smartphone, Trash2, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
+import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
 import { dateFormatter, inrFormatter, PatientIdCell, StatusCell } from "@/components/grid-cells"
 import { InvoicePreview } from "@/components/invoice-preview"
 import { PageHeader, StatCard } from "@/components/page-header"
@@ -13,7 +14,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -23,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   addDays,
+  branches,
   branchName,
   getPatient,
   inBranch,
@@ -36,7 +40,7 @@ import {
 } from "@/lib/data"
 import { formatINR, formatINRCompact } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Invoice, PaymentMode } from "@/lib/types"
+import type { CardNetwork, Invoice, PaymentMode } from "@/lib/types"
 
 const PRODUCTS = [
   { id: "RT-1", name: "Sunscreen SPF 50", price: 1250 },
@@ -65,9 +69,16 @@ function NewInvoice({ branchId }: { branchId: string }) {
   const [redeem, setRedeem] = useState(0)
   const [discountPct, setDiscountPct] = useState(0)
   const [mode, setMode] = useState<PaymentMode>("UPI")
+  const [cardNetwork, setCardNetwork] = useState<CardNetwork>("Amex (International)")
+  const [recordedBranchId, setRecordedBranchId] = useState(branchId)
+  const [otpOpen, setOtpOpen] = useState(false)
+  const [otpSent, setOtpSent] = useState(false)
+  const [otpValue, setOtpValue] = useState("")
+  const [otpVerified, setOtpVerified] = useState(false)
   const [addItem, setAddItem] = useState("PR-09")
 
   const patient = getPatient(patientId)!
+  const isIntercity = patient.branchId !== branchId
   const pkgs = patientPackages(patientId).filter((p) => p.usedSessions < p.totalSessions)
 
   const computed = lines.map((l) => {
@@ -75,6 +86,8 @@ function NewInvoice({ branchId }: { branchId: string }) {
     const deducted = !!pkg && !!usePackage[l.key]
     return { ...l, pkg, deducted, amount: deducted ? 0 : l.rate * l.qty }
   })
+  const hasPackageDeduction = computed.some((l) => l.deducted)
+  const isInternationalCard = mode === "Card" && cardNetwork.includes("International")
   const subtotal = computed.reduce((s, l) => s + l.amount, 0)
   const discount = Math.round((subtotal * discountPct) / 100)
   const taxable = subtotal - discount
@@ -118,8 +131,7 @@ function NewInvoice({ branchId }: { branchId: string }) {
                     <CommandEmpty>No patient found.</CommandEmpty>
                     <CommandGroup>
                       {patients
-                        .filter((p) => p.branchId === branchId)
-                        .slice(0, 80)
+                        .slice(0, 120)
                         .map((p) => (
                           <CommandItem
                             key={p.id}
@@ -127,11 +139,14 @@ function NewInvoice({ branchId }: { branchId: string }) {
                             onSelect={() => {
                               setPatientId(p.id)
                               setRedeem(0)
+                              setOtpVerified(false)
+                              setOtpValue("")
                               setPickerOpen(false)
                             }}
                           >
                             <Check className={cn(patientId === p.id ? "opacity-100" : "opacity-0")} />
-                            {p.name}
+                            <span>{p.name}</span>
+                            <span className="ml-2 text-xs text-muted-foreground">({branchName(p.branchId)})</span>
                             <span className="ml-auto text-xs text-muted-foreground">{p.loyaltyPoints} pts</span>
                           </CommandItem>
                         ))}
@@ -143,6 +158,11 @@ function NewInvoice({ branchId }: { branchId: string }) {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {isIntercity && (
+              <Badge variant="outline" className="gap-1 border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                <Globe className="size-3" /> Intercity client · Home: {branchName(patient.branchId)}
+              </Badge>
+            )}
             {pkgs.map((p) => (
               <Badge key={p.id} variant="secondary" className="gap-1">
                 <Package className="size-3" /> {p.name}: {p.totalSessions - p.usedSessions} left
@@ -277,20 +297,121 @@ function NewInvoice({ branchId }: { branchId: string }) {
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
+          {mode === "Card" && (
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <Label className="text-xs">Card Network (Domestic &amp; International)</Label>
+              <Select value={cardNetwork} onValueChange={(v) => setCardNetwork(v as CardNetwork)}>
+                <SelectTrigger className="h-8 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["Amex (International)", "Visa International", "Mastercard International", "Visa Domestic", "Mastercard Domestic", "RuPay"] as CardNetwork[]).map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {isInternationalCard && (
+                <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                  <Globe className="size-3.5" /> International card accepted at every clinic (Amex / Visa / Mastercard).
+                </p>
+              )}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label className="text-xs">Record sale against clinic</Label>
+            <Select value={recordedBranchId} onValueChange={setRecordedBranchId}>
+              <SelectTrigger className="h-8 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {branches.filter((b) => b.status === "Active").map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name} ({b.code}){b.id === patient.branchId ? " · Patient Home" : b.id === branchId ? " · Current Clinic" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {hasPackageDeduction && (
+            <div className={cn("rounded-lg border p-2.5 text-xs", otpVerified ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300")}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-medium">
+                  {otpVerified ? <ShieldCheck className="size-4" /> : <KeyRound className="size-4" />}
+                  {otpVerified ? "Client OTP verified for session close" : "Client OTP required to close package session"}
+                </span>
+                {!otpVerified && (
+                  <Button size="xs" variant="outline" onClick={() => { setOtpSent(true); setOtpOpen(true) }}>
+                    Verify OTP
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => toast.info("Saved as pending", { description: "Payment reminder will go out in 3 days" })}>
               Mark pending
             </Button>
             <Button
-              onClick={() =>
-                toast.success(`Invoice INV/MUM/26-27/${String(invoices.length + 1).padStart(5, "0")} created`, {
-                  description: `${formatINR(total)} via ${mode} · invoice link + ${pointsEarned} points sent on WhatsApp`,
+              onClick={() => {
+                if (hasPackageDeduction && !otpVerified) {
+                  setOtpSent(true)
+                  setOtpOpen(true)
+                  return
+                }
+                toast.success(`Invoice INV/${branches.find((b) => b.id === recordedBranchId)?.code ?? "MUM"}/26-27/${String(invoices.length + 1).padStart(5, "0")} created`, {
+                  description: `${formatINR(total)} via ${mode}${mode === "Card" ? ` (${cardNetwork})` : ""} · Recorded at ${branchName(recordedBranchId)}`,
                 })
-              }
+              }}
             >
-              <Receipt /> Collect &amp; send
+              <Receipt /> {hasPackageDeduction && !otpVerified ? "Verify OTP & collect" : "Collect & send"}
             </Button>
           </div>
+          <Dialog open={otpOpen} onOpenChange={setOtpOpen}>
+            <DialogContent className="sm:max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Client OTP Verification</DialogTitle>
+                <DialogDescription>
+                  Close session consumption only after OTP verification by {patient.name} ({patient.phone}).
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 py-2">
+                {otpSent && (
+                  <p className="text-xs text-muted-foreground">
+                    OTP sent to {patient.phone}. <span className="font-mono font-semibold text-foreground">Demo OTP: 4829</span>
+                  </p>
+                )}
+                <div className="flex justify-center">
+                  <InputOTP maxLength={4} value={otpValue} onChange={setOtpValue}>
+                    <InputOTPGroup>
+                      <InputOTPSlot index={0} />
+                      <InputOTPSlot index={1} />
+                      <InputOTPSlot index={2} />
+                      <InputOTPSlot index={3} />
+                    </InputOTPGroup>
+                  </InputOTP>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setOtpOpen(false)}>Cancel</Button>
+                <Button
+                  disabled={otpValue.length < 4}
+                  onClick={() => {
+                    if (otpValue !== "4829") {
+                      toast.error("Invalid OTP", { description: "Enter demo OTP 4829 to verify." })
+                      return
+                    }
+                    setOtpVerified(true)
+                    setOtpOpen(false)
+                    toast.success("Client OTP verified", { description: "Package session consumption is ready to close." })
+                  }}
+                >
+                  Verify OTP
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </CardContent>
       </Card>
     </div>
@@ -300,11 +421,18 @@ function NewInvoice({ branchId }: { branchId: string }) {
 export function BillingModule() {
   const { branch } = useBranch()
   const [status, setStatus] = useState<"all" | Invoice["status"]>("all")
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    from: addDays(TODAY, -44),
+    to: TODAY,
+  })
   const [preview, setPreview] = useState<Invoice | null>(null)
 
   const rows = useMemo(
-    () => inBranch(invoices, branch).filter((i) => i.date >= addDays(TODAY, -45) && (status === "all" || i.status === status)).reverse(),
-    [branch, status]
+    () =>
+      inBranch(invoices, branch)
+        .filter((i) => i.date >= dateRange.from && i.date <= dateRange.to && (status === "all" || i.status === status))
+        .reverse(),
+    [branch, status, dateRange]
   )
   const today = sumInvoices(inBranch(invoices, branch).filter((i) => i.date === TODAY))
   const month = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= addDays(TODAY, -29)))
@@ -354,12 +482,15 @@ export function BillingModule() {
             searchPlaceholder="Search invoice #, patient…"
             onRowClicked={setPreview}
             toolbar={
-              <ToggleGroup type="single" variant="outline" size="sm" value={status} onValueChange={(v) => v && setStatus(v as typeof status)}>
-                <ToggleGroupItem value="all">All</ToggleGroupItem>
-                <ToggleGroupItem value="Paid">Paid</ToggleGroupItem>
-                <ToggleGroupItem value="Partial">Partial</ToggleGroupItem>
-                <ToggleGroupItem value="Pending">Pending</ToggleGroupItem>
-              </ToggleGroup>
+              <div className="flex flex-wrap items-center gap-2">
+                <DateRangeFilter value={dateRange} onChange={setDateRange} />
+                <ToggleGroup type="single" variant="outline" size="sm" value={status} onValueChange={(v) => v && setStatus(v as typeof status)}>
+                  <ToggleGroupItem value="all">All</ToggleGroupItem>
+                  <ToggleGroupItem value="Paid">Paid</ToggleGroupItem>
+                  <ToggleGroupItem value="Partial">Partial</ToggleGroupItem>
+                  <ToggleGroupItem value="Pending">Pending</ToggleGroupItem>
+                </ToggleGroup>
+              </div>
             }
           />
         </TabsContent>

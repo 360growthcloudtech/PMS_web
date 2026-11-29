@@ -9,12 +9,16 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@mantine/core": "^9.8.3",
+    "@mantine/dates": "^9.8.3",
+    "@mantine/hooks": "^9.8.3",
     "ag-grid-community": "^36.2.0",
     "ag-grid-react": "^36.2.0",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.4.0",
     "date-fns": "^4.4.0",
+    "dayjs": "^1.11.23",
     "input-otp": "^1.5.0",
     "lucide-react": "^1.55.0",
     "next": "^16.4.6",

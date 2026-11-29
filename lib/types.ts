@@ -15,6 +15,31 @@ export type Role =
 
 export type ProcedureCategory = "Hair" | "Aesthetic" | "Skin" | "Laser" | "Wellness"
 
+export type Zone = "North" | "South" | "West" | "East"
+
+export const MARKET_BUCKETS = [
+  "Laser Hair Reduction",
+  "Hair Transplant & Restoration",
+  "PRP & GFC Hair",
+  "Anti-Ageing & Injectables",
+  "Skin Rejuvenation & Peels",
+  "Acne & Scar Revision",
+  "Body Contouring & Wellness",
+  "Laser Toning & Pigmentation",
+  "Dermatology Consultation",
+  "Retail & Homecare",
+] as const
+
+export type MarketBucket = (typeof MARKET_BUCKETS)[number]
+
+export type CardNetwork =
+  | "Visa Domestic"
+  | "Mastercard Domestic"
+  | "RuPay"
+  | "Amex (International)"
+  | "Visa International"
+  | "Mastercard International"
+
 export type RoomType = "Consultation" | "Procedure" | "Laser" | "OT" | "Hair Transplant"
 
 export interface Branch {
@@ -22,6 +47,7 @@ export interface Branch {
   name: string
   code: string
   city: string
+  zone?: Zone
   address: string
   phone: string
   manager: string
@@ -157,6 +183,9 @@ export interface Invoice {
   total: number
   paid: number
   mode: PaymentMode
+  cardNetwork?: CardNetwork
+  isInternationalCard?: boolean
+  recordedBranchId?: string
   status: "Paid" | "Partial" | "Pending"
   category: InvoiceItem["category"]
 }

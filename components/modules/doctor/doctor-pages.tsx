@@ -9,7 +9,7 @@ import { useAppointments } from "@/components/appointment-store"
 import { AppointmentSheet } from "@/components/appointment-sheet"
 import { DonutChart, SimpleBarChart } from "@/components/charts"
 import { DataGrid } from "@/components/data-grid"
-import { dateFormatter, PatientIdCell, PersonCell, TagsCell } from "@/components/grid-cells"
+import { dateFormatter, inrFormatter, PatientIdCell, PersonCell, ProgressCell, TagsCell } from "@/components/grid-cells"
 import { LiveBoard } from "@/components/live-board"
 import { DoctorProfileCard } from "@/components/modules/admin/staff"
 import { PageHeader, StatCard } from "@/components/page-header"
@@ -25,6 +25,7 @@ import {
   addDays,
   appointments as allAppointments,
   CURRENT_USERS,
+  doctorTargetsByBucket,
   feedback,
   getPatient,
   getStaff,
@@ -161,6 +162,18 @@ export function DoctorPerformance() {
     .map(([procedure, count]) => ({ procedure, count }))
     .sort((a, b) => b.count - a.count)
 
+  const bucketTargets = useMemo(() => doctorTargetsByBucket(DOCTOR_ID, from), [from])
+  const bucketCols = useMemo<ColDef<(typeof bucketTargets)[number]>[]>(
+    () => [
+      { field: "bucket", headerName: "Market bucket", minWidth: 220, pinned: "left" },
+      { field: "target", valueFormatter: inrFormatter },
+      { field: "achieved", valueFormatter: inrFormatter },
+      { field: "variance", valueFormatter: inrFormatter, cellClass: (p) => (p.value < 0 ? "text-rose-600" : "text-emerald-600") },
+      { field: "pct", headerName: "Achievement", cellRenderer: ProgressCell, minWidth: 180, sort: "desc" },
+    ],
+    []
+  )
+
   return (
     <>
       <PageHeader title="Performance" description="Your last 30 days." />
@@ -188,6 +201,29 @@ export function DoctorPerformance() {
           </CardContent>
         </Card>
       </div>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>Dermatologist View — Target vs Achievement by Market Bucket</CardTitle>
+              <CardDescription>Role-based access: showing only your personal targets &amp; achievements across the 10 market buckets</CardDescription>
+            </div>
+            <Badge variant="secondary">Role-based access: Dermatologist</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <SimpleBarChart
+            data={bucketTargets}
+            xKey="bucket"
+            className="h-72 w-full"
+            bars={[
+              { key: "target", label: "Target", color: "var(--chart-3)" },
+              { key: "achieved", label: "Achieved", color: "var(--chart-1)" },
+            ]}
+          />
+          <DataGrid rowData={bucketTargets} columnDefs={bucketCols} autoHeight exportName="doctor-market-bucket-targets" hideSearch />
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Recent patient reviews</CardTitle>

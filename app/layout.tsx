@@ -1,5 +1,8 @@
 import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
+import { ColorSchemeScript, mantineHtmlProps } from "@mantine/core"
+import "@mantine/core/styles.css"
+import "@mantine/dates/styles.css"
 import { Providers } from "@/components/providers"
 import "./globals.css"
 
@@ -25,9 +28,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      {...mantineHtmlProps}
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <ColorSchemeScript />
+      </head>
       <body className="min-h-full">
         <Providers>{children}</Providers>
       </body>

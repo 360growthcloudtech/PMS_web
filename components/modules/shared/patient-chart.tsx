@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import type { ColDef } from "ag-grid-community"
 import {
   ArrowLeft,
+  Cake,
   CalendarPlus,
   CircleAlert,
   ClipboardList,
@@ -50,6 +51,7 @@ import {
   CURRENT_USERS,
   getPatient,
   getRoom,
+  isBirthdayInCurrentMonth,
   patientAppointments,
   patientConsents,
   patientDietCharts,
@@ -260,9 +262,41 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
   const prescriptions = [...extraRx, ...data.prescriptions]
   const upcoming = data.appointments.filter((a) => a.date >= TODAY && !["Cancelled", "Completed", "No Show"].includes(a.status)).at(-1)
   const hasAllergy = patient.allergies !== "None known"
+  const isBirthdayMonth = isBirthdayInCurrentMonth(patient.dob)
+  const [birthdayOpen, setBirthdayOpen] = useState(isBirthdayMonth)
 
   return (
     <>
+      <Dialog open={birthdayOpen} onOpenChange={setBirthdayOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Cake className="size-5 text-rose-500" />
+              Birthday This Month!
+            </DialogTitle>
+            <DialogDescription>
+              {patient.name}&apos;s birthday falls in the current month ({formatDate(patient.dob)}). Wish them and share a complimentary birthday privilege!
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
+            <p className="font-medium text-rose-700 dark:text-rose-300">Suggested offer: 15% Birthday Privilege on Skin &amp; Hair sessions</p>
+            <p className="mt-1 text-xs text-muted-foreground">Phone: {patient.phone} · Loyalty balance: {patient.loyaltyPoints} pts</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBirthdayOpen(false)}>
+              Dismiss
+            </Button>
+            <Button
+              onClick={() => {
+                setBirthdayOpen(false)
+                toast.success(`Birthday wish & offer sent to ${patient.name}`, { description: `WhatsApp sent to ${patient.phone}` })
+              }}
+            >
+              <MessageCircle /> Send Birthday Wish
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="sm" asChild>
           <Link href={backHref}>

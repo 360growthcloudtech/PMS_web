@@ -1,6 +1,6 @@
 "use client"
 
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Label, Pie, PieChart, XAxis, YAxis } from "recharts"
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts"
 import {
   ChartContainer,
   ChartLegend,
@@ -89,45 +89,45 @@ export function DonutChart({
     data.map((d, i) => [String(d[nameKey]), { label: String(d[nameKey]), color: PALETTE[i % PALETTE.length] }])
   ) satisfies ChartConfig
   return (
-    <ChartContainer config={config} className={`aspect-auto ${className}`}>
-      <PieChart>
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              hideLabel
-              nameKey={nameKey}
-              formatter={(value, name) => (
-                <div className="flex w-full justify-between gap-4">
-                  <span className="text-muted-foreground">{name}</span>
-                  <span className="font-mono font-medium tabular-nums">{valueFormatter(Number(value))}</span>
-                </div>
-              )}
+    <div className={`flex flex-col items-center gap-3 ${className}`}>
+      <div className="relative min-h-48 w-full flex-1">
+        <ChartContainer config={config} className="aspect-auto h-full w-full">
+          <PieChart>
+            <ChartTooltip
+              content={
+                <ChartTooltipContent
+                  hideLabel
+                  nameKey={nameKey}
+                  formatter={(value, name) => (
+                    <div className="flex w-full justify-between gap-4">
+                      <span className="text-muted-foreground">{name}</span>
+                      <span className="font-mono font-medium tabular-nums">{valueFormatter(Number(value))}</span>
+                    </div>
+                  )}
+                />
+              }
             />
-          }
-        />
-        <Pie data={data} dataKey={valueKey} nameKey={nameKey} innerRadius="58%" outerRadius="85%" strokeWidth={2} paddingAngle={2}>
-          {data.map((_, i) => (
-            <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-          ))}
-          <Label
-            content={({ viewBox }) => {
-              if (!viewBox || !("cx" in viewBox)) return null
-              return (
-                <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
-                  <tspan x={viewBox.cx} y={viewBox.cy} className="fill-foreground text-lg font-semibold">
-                    {centerValue}
-                  </tspan>
-                  <tspan x={viewBox.cx} y={(viewBox.cy ?? 0) + 18} className="fill-muted-foreground text-xs">
-                    {centerLabel}
-                  </tspan>
-                </text>
-              )
-            }}
-          />
-        </Pie>
-        <ChartLegend content={<ChartLegendContent nameKey={nameKey} />} className="flex-wrap gap-2" />
-      </PieChart>
-    </ChartContainer>
+            <Pie data={data} dataKey={valueKey} nameKey={nameKey} cx="50%" cy="50%" innerRadius="60%" outerRadius="88%" strokeWidth={2} paddingAngle={2}>
+              {data.map((_, i) => (
+                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+              ))}
+            </Pie>
+          </PieChart>
+        </ChartContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-xl font-semibold leading-tight tabular-nums text-foreground">{centerValue}</span>
+          <span className="text-xs text-muted-foreground">{centerLabel}</span>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs">
+        {data.map((d, i) => (
+          <div key={String(d[nameKey])} className="flex items-center gap-1.5">
+            <span className="size-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: PALETTE[i % PALETTE.length] }} />
+            <span className="text-muted-foreground">{String(d[nameKey])}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }
 
