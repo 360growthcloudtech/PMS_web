@@ -3,8 +3,7 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Suspense, useEffect, useState } from "react"
-import { Bell, CircleAlert, CircleCheck, Info, Moon, Search, Sun } from "lucide-react"
-import { useTheme } from "next-themes"
+import { Bell, CircleAlert, CircleCheck, Info, Search } from "lucide-react"
 import { useBranch } from "@/components/branch-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -134,21 +133,6 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
   )
 }
 
-function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme()
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label="Toggle theme"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-    >
-      <Sun className="dark:hidden" />
-      <Moon className="hidden dark:block" />
-    </Button>
-  )
-}
-
 function Notifications() {
   const icon = { info: Info, warning: CircleAlert, success: CircleCheck }
   const tone = { info: "text-sky-600", warning: "text-amber-600", success: "text-emerald-600" }
@@ -188,7 +172,7 @@ function Notifications() {
 
 export function SiteHeader({ portal }: { portal: PortalConfig }) {
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b bg-background/85 px-4 backdrop-blur">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b border-[#2D5F9A]/25 bg-[#DCEAF6]/95 px-4 backdrop-blur-md dark:border-[#6BC3B6]/20 dark:bg-[#132238]/95">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
       <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -205,10 +189,6 @@ export function SiteHeader({ portal }: { portal: PortalConfig }) {
         <GlobalSearch portal={portal} />
         {portal.key !== "patient" && <BranchSwitcher />}
         <Notifications />
-        <ThemeToggle />
-        <Button asChild variant="ghost" size="sm" className="max-sm:hidden">
-          <Link href="/">Switch portal</Link>
-        </Button>
       </div>
     </header>
   )

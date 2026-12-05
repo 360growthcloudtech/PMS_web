@@ -23,6 +23,7 @@ export function AppointmentsModule({ base }: { base: string }) {
   const [localBranch, setLocalBranch] = useState(branches[0].id)
   const calBranch = branch === "all" ? localBranch : branch
   const [date, setDate] = useState(TODAY)
+  const [activeTab, setActiveTab] = useState<"calendar" | "list">("calendar")
   const [dateRange, setDateRange] = useState<DateRangeValue>({
     from: addDays(TODAY, -7),
     to: addDays(TODAY, 14),
@@ -76,23 +77,25 @@ export function AppointmentsModule({ base }: { base: string }) {
           />
         }
       />
-      <Tabs defaultValue="calendar">
-        <div className="flex flex-wrap items-center gap-2">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "calendar" | "list")} className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="calendar">Calendar</TabsTrigger>
             <TabsTrigger value="list">List</TabsTrigger>
           </TabsList>
-          <DateRangeFilter
-            value={dateRange}
-            onChange={(next) => {
-              setDateRange(next)
-              if (date < next.from || date > next.to) {
-                setDate(TODAY >= next.from && TODAY <= next.to ? TODAY : next.from)
-              }
-            }}
-          />
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {branch === "all" && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === "list" && (
+              <DateRangeFilter
+                value={dateRange}
+                onChange={(next) => {
+                  setDateRange(next)
+                  if (date < next.from || date > next.to) {
+                    setDate(TODAY >= next.from && TODAY <= next.to ? TODAY : next.from)
+                  }
+                }}
+              />
+            )}
+            {branch === "all" && activeTab === "calendar" && (
               <Select value={localBranch} onValueChange={setLocalBranch}>
                 <SelectTrigger size="sm" className="w-40">
                   <SelectValue />
@@ -106,20 +109,22 @@ export function AppointmentsModule({ base }: { base: string }) {
                 </SelectContent>
               </Select>
             )}
-            <MantineSelect
-              size="xs"
-              aria-label="Show resources"
-              value={resource}
-              onChange={(v) => v && setResource(v as ResourceMode)}
-              data={[
-                { value: "both", label: "Doctors & Therapists" },
-                { value: "doctor", label: "Doctors only" },
-                { value: "therapist", label: "Therapists only" },
-                { value: "room", label: "Rooms & OT" },
-              ]}
-              allowDeselect={false}
-              className="w-44"
-            />
+            {activeTab === "calendar" && (
+              <MantineSelect
+                size="xs"
+                aria-label="Show resources"
+                value={resource}
+                onChange={(v) => v && setResource(v as ResourceMode)}
+                data={[
+                  { value: "both", label: "Doctors & Therapists" },
+                  { value: "doctor", label: "Doctors only" },
+                  { value: "therapist", label: "Therapists only" },
+                  { value: "room", label: "Rooms & OT" },
+                ]}
+                allowDeselect={false}
+                className="w-44"
+              />
+            )}
           </div>
         </div>
         <TabsContent value="calendar" className="mt-2">

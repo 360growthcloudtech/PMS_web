@@ -20,7 +20,7 @@ export type ColorMode = "category" | "status"
 
 const START = toMinutes("09:00")
 const END = toMinutes("20:00")
-const PX = 1.5 // pixels per minute
+const PX = 1.75 // pixels per minute
 
 export const CATEGORY_STYLES: Record<ProcedureCategory | "Consultation", string> = {
   Consultation: "border-l-slate-500 bg-slate-500/12",
@@ -51,8 +51,8 @@ function colorClassOf(a: Appointment, colorMode: ColorMode) {
   return colorMode === "status" ? STATUS_STYLES[a.status] : CATEGORY_STYLES[categoryOf(a)]
 }
 
-/** Assign side-by-side lanes to overlapping appointments within one column and flag overlaps. */
-function layoutLanes(items: Appointment[]) {
+/** Assign side-by-side lanes to overlapping appointments within one column and flag true overlaps. */
+function layoutLanes(items: Appointment[], requireSameResource = false) {
   const sorted = [...items].sort((a, b) => a.start.localeCompare(b.start))
   const laneEnds: number[] = []
   const placed = sorted.map((a) => {
@@ -70,7 +70,11 @@ function layoutLanes(items: Appointment[]) {
         !["Cancelled", "No Show"].includes(other.status) &&
         !["Cancelled", "No Show"].includes(a.status) &&
         toMinutes(other.start) < e &&
-        toMinutes(other.end) > s
+        toMinutes(other.end) > s &&
+        (!requireSameResource ||
+          other.doctorId === a.doctorId ||
+          other.roomId === a.roomId ||
+          (!!a.therapistId && other.therapistId === a.therapistId))
     )
     return { a, lane, isOverlapping }
   })
@@ -114,22 +118,25 @@ function EventBlock({
             onSelect(a)
           }}
           className={cn(
-            "absolute overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-tight transition hover:z-10 hover:shadow-md",
+            "absolute overflow-hidden rounded-lg border border-border/50 border-l-[3px] px-2 py-1 text-left text-[11px] leading-tight shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:z-10 hover:border-border hover:shadow-md",
             colorClassOf(a, colorMode),
             muted && "opacity-45 line-through",
             a.status === "In Session" && "ring-2 ring-violet-500/60",
-            isOverlapping && "ring-2 ring-amber-500/80 border border-amber-500/60",
+            isOverlapping && "ring-1 ring-amber-500/80 border-amber-500/50",
             a.status === "Completed" && "opacity-80"
           )}
           style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
         >
           <div className="flex items-center justify-between gap-1">
             <p className="truncate font-semibold">{patientName(a.patientId)}</p>
-            {isOverlapping && (
-              <span className="shrink-0 rounded bg-amber-500/90 px-1 py-0.5 text-[9px] font-bold text-white">
-                OVERLAP
-              </span>
-            )}
+            {isOverlapping &&
+              (compact || lanes > 1 ? (
+                <span className="size-2 shrink-0 rounded-full bg-amber-500" title="Overlapping slot" />
+              ) : (
+                <span className="shrink-0 rounded bg-amber-500/90 px-1 py-0.5 text-[8px] font-bold text-white">
+                  OVERLAP
+                </span>
+              ))}
           </div>
           {!compact && height > 30 && <p className="truncate text-muted-foreground">{procedureName(a.procedureId)}</p>}
           {!compact && height > 46 && (
@@ -255,29 +262,32 @@ function Columns({
   onSelect,
   onSlotClick,
   showNow,
+  weekMode = false,
 }: {
   columns: CalendarColumn[]
   colorMode: ColorMode
   onSelect: (a: Appointment) => void
   onSlotClick?: (slot: { date?: string; start: string; doctorId?: string; therapistId?: string; roomId?: string }) => void
   showNow: boolean
+  weekMode?: boolean
 }) {
-  const layouts = columns.map((c) => ({ col: c, ...layoutLanes(c.items) }))
+  const layouts = columns.map((c) => ({ col: c, ...layoutLanes(c.items, weekMode) }))
+  const colWidthClass = weekMode ? "min-w-52" : "min-w-48"
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-xl border bg-card">
-      <div className="sticky top-0 z-30 flex border-b bg-card">
+    <div className="max-h-[72vh] overflow-auto rounded-xl border bg-card shadow-xs">
+      <div className="sticky top-0 z-30 flex border-b bg-card/95 backdrop-blur-xs">
         <div className="w-14 shrink-0 border-r" />
         {layouts.map(({ col: c, overlapCount }) => (
-          <div key={c.key} className={cn("min-w-44 flex-1 border-r px-2 py-2 last:border-r-0", c.isToday && "bg-primary/5")}>
-            <div className="flex items-center justify-between gap-1">
+          <div key={c.key} className={cn(colWidthClass, "flex-1 border-r px-3 py-2.5 last:border-r-0", c.isToday && "bg-primary/5")}>
+            <div className="flex items-center justify-between gap-1.5">
               <p className="truncate text-xs font-semibold">{c.title}</p>
               {overlapCount > 0 && (
-                <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                   {overlapCount} overlap
                 </span>
               )}
             </div>
-            <p className="truncate text-[11px] text-muted-foreground">{c.subtitle ?? `${c.items.length} appointments`}</p>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{c.subtitle ?? `${c.items.length} appointments`}</p>
           </div>
         ))}
       </div>
@@ -294,7 +304,8 @@ function Columns({
               onSlotClick({ date: c.date, start, doctorId: c.doctorId, therapistId: c.therapistId, roomId: c.roomId })
             }}
             className={cn(
-              "relative min-w-44 flex-1 border-r last:border-r-0",
+              colWidthClass,
+              "relative flex-1 border-r last:border-r-0",
               c.isToday && "bg-primary/[0.03]",
               onSlotClick && "cursor-cell hover:bg-primary/[0.02]"
             )}
@@ -303,7 +314,7 @@ function Columns({
             <GridLines />
             {(showNow || c.isToday) && <NowLine />}
             {placed.map(({ a, lane, isOverlapping }) => (
-              <EventBlock key={`${c.key}-${a.id}`} a={a} lane={lane} lanes={lanes} isOverlapping={isOverlapping} colorMode={colorMode} onSelect={onSelect} compact={lanes > 2} />
+              <EventBlock key={`${c.key}-${a.id}`} a={a} lane={lane} lanes={lanes} isOverlapping={isOverlapping} colorMode={colorMode} onSelect={onSelect} compact={lanes > 1} />
             ))}
           </div>
         ))}
@@ -426,17 +437,20 @@ export function ScheduleCalendar({
             <ChevronRight />
           </Button>
         </div>
-        <span className="font-medium">{label}</span>
-        <DatePickerInput
-          size="xs"
-          leftSection={<CalendarDays className="size-3.5" />}
-          value={dayjs(date).toDate()}
-          onChange={(d) => d && onDateChange(dayjs(d).format("YYYY-MM-DD"))}
-          valueFormat="DD MMM YYYY"
-          className="w-36"
-          aria-label="Jump to date"
-        />
-        {date !== TODAY && <span className="text-xs text-muted-foreground">({dayDiff(date, TODAY) > 0 ? "+" : ""}{dayDiff(date, TODAY)} days)</span>}
+        {view === "day" ? (
+          <DatePickerInput
+            size="xs"
+            leftSection={<CalendarDays className="size-3.5" />}
+            value={dayjs(date).toDate()}
+            onChange={(d) => d && onDateChange(dayjs(d).format("YYYY-MM-DD"))}
+            valueFormat="ddd, DD MMM YYYY"
+            className="w-44"
+            aria-label="Jump to date"
+          />
+        ) : (
+          <span className="text-sm font-medium">{label}</span>
+        )}
+        {date !== TODAY && <span className="text-xs text-muted-foreground">({dayDiff(date, TODAY) > 0 ? "+" : ""}{dayDiff(date, TODAY)}d)</span>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <MantineSelect
             size="xs"
@@ -482,6 +496,7 @@ export function ScheduleCalendar({
           onSelect={onSelect}
           onSlotClick={onSlotClick ? (s) => onSlotClick({ ...s, date: s.date ?? date }) : undefined}
           showNow={false}
+          weekMode
         />
       )}
       {view === "month" && (

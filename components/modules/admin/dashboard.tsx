@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import {
   Activity,
   ArrowRight,
@@ -14,20 +14,20 @@ import {
 } from "lucide-react"
 import { useBranch } from "@/components/branch-context"
 import { DonutChart, RevenueTrendChart } from "@/components/charts"
+import { DateRangeFilter, rangeDays, type DateRangeValue } from "@/components/date-range-filter"
 import { PageHeader, StatCard } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   addDays,
-  appointmentsOn,
+  appointments,
   branchName,
   feedback,
   getRoom,
   inBranch,
   inventory,
   invoices,
-  noShowRate,
   NOW_TIME,
   patientName,
   patients,
@@ -45,48 +45,52 @@ const LIVE: AppointmentStatus[] = ["Arrived", "Waiting", "In Session", "Complete
 
 export function AdminDashboard({ base }: { base: string }) {
   const { branch } = useBranch()
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    from: addDays(TODAY, -29),
+    to: TODAY,
+  })
+  const days = rangeDays(dateRange)
 
   const data = useMemo(() => {
-    const today = appointmentsOn(TODAY, branch)
-    const yesterday = appointmentsOn(addDays(TODAY, -1), branch)
-    const todayInv = sumInvoices(inBranch(invoices, branch).filter((i) => i.date === TODAY))
-    const yInv = sumInvoices(inBranch(invoices, branch).filter((i) => i.date === addDays(TODAY, -1)))
-    const pendingAll = sumInvoices(inBranch(invoices, branch)).pending
-    const newPatients = inBranch(patients, branch).filter((p) => p.registeredOn >= addDays(TODAY, -29)).length
+    const inRangeAppts = inBranch(appointments, branch)
+      .filter((a) => a.date >= dateRange.from && a.date <= dateRange.to)
+      .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+    const rangeInv = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= dateRange.from && i.date <= dateRange.to))
+    const pendingAll = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= dateRange.from && i.date <= dateRange.to)).pending
+    const newPatients = inBranch(patients, branch).filter((p) => p.registeredOn >= dateRange.from && p.registeredOn <= dateRange.to).length
     const lowStock = inBranch(inventory, branch).filter((i) => i.stock <= i.reorderLevel)
-    const recentFeedback = inBranch(feedback, branch).slice(0, 4)
-    const avgRating = recentFeedback.length
-      ? inBranch(feedback, branch).reduce((s, f) => s + f.rating, 0) / inBranch(feedback, branch).length
-      : 0
-    const categories = revenueByCategory(branch)
+    const recentFeedback = inBranch(feedback, branch).filter((f) => f.date >= dateRange.from && f.date <= dateRange.to).slice(0, 4)
+    const fbInRange = inBranch(feedback, branch).filter((f) => f.date >= dateRange.from && f.date <= dateRange.to)
+    const avgRating = fbInRange.length ? fbInRange.reduce((s, f) => s + f.rating, 0) / fbInRange.length : 0
+    const categories = revenueByCategory(branch, dateRange.from, dateRange.to)
+    const noShowCount = inRangeAppts.filter((a) => a.status === "No Show").length
+    const noShow = inRangeAppts.length ? noShowCount / inRangeAppts.length : 0
     return {
-      today,
-      yesterday,
-      todayInv,
-      yInv,
+      today: inRangeAppts,
+      todayInv: rangeInv,
       pendingAll,
       newPatients,
       lowStock,
       recentFeedback,
       avgRating,
       categories,
-      trend: revenueByDay(branch, 30),
-      noShow: noShowRate(branch),
-      upcoming: today.filter((a) => a.start >= NOW_TIME && !["Cancelled", "No Show"].includes(a.status)).slice(0, 7),
-      statusCounts: LIVE.map((s) => ({ status: s, count: today.filter((a) => a.status === s).length })),
+      trend: revenueByDay(branch, days, dateRange.to, dateRange.from),
+      noShow,
+      upcoming: inRangeAppts.filter((a) => !["Cancelled", "No Show", "Completed"].includes(a.status)).slice(0, 7),
+      statusCounts: LIVE.map((s) => ({ status: s, count: inRangeAppts.filter((a) => a.status === s).length })),
     }
-  }, [branch])
+  }, [branch, dateRange, days])
 
-  const collectionDelta = data.yInv.collected ? (data.todayInv.collected - data.yInv.collected) / data.yInv.collected : 0
   const catTotal = data.categories.reduce((s, c) => s + c.revenue, 0)
 
   return (
     <>
       <PageHeader
         title={branch === "all" ? "Group dashboard" : `Good afternoon — ${branchName(branch)}`}
-        description={`${formatDate(TODAY)} · live as of ${formatTime(NOW_TIME)}`}
+        description={`${formatDate(dateRange.from)} to ${formatDate(dateRange.to)} · live as of ${formatTime(NOW_TIME)}`}
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeFilter value={dateRange} onChange={setDateRange} />
             <Button variant="outline" asChild>
               <Link href={`${base}/patients`}>
                 <UserPlus /> Register patient
@@ -97,36 +101,34 @@ export function AdminDashboard({ base }: { base: string }) {
                 <CalendarDays /> New appointment
               </Link>
             </Button>
-          </>
+          </div>
         }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
-          label="Appointments today"
+          label={`Appointments (${days}d)`}
           value={data.today.length}
           icon={CalendarDays}
           hint={`${data.today.filter((a) => LIVE.includes(a.status)).length} checked in`}
-          trend={{ value: `${data.today.length >= data.yesterday.length ? "+" : ""}${data.today.length - data.yesterday.length} vs yesterday`, positive: data.today.length >= data.yesterday.length }}
         />
         <StatCard
-          label="Collected today"
+          label={`Collected (${days}d)`}
           value={formatINRCompact(data.todayInv.collected)}
           icon={IndianRupee}
           tone="success"
-          trend={{ value: `${collectionDelta >= 0 ? "+" : ""}${formatPercent(collectionDelta)}`, positive: collectionDelta >= 0 }}
-          hint="so far, vs all of yesterday"
+          hint={`${days} day${days > 1 ? "s" : ""} selected`}
         />
         <StatCard label="Pending dues" value={formatINRCompact(data.pendingAll)} icon={Wallet} tone="warning" hint="Reminders automated" />
-        <StatCard label="New patients (30d)" value={data.newPatients} icon={UserPlus} tone="info" hint="Online, QR & walk-in" />
-        <StatCard label="No-show rate (30d)" value={formatPercent(data.noShow, 1)} icon={CircleAlert} tone="danger" hint="Target < 6%" />
+        <StatCard label={`New patients (${days}d)`} value={data.newPatients} icon={UserPlus} tone="info" hint="Online, QR & walk-in" />
+        <StatCard label={`No-show rate (${days}d)`} value={formatPercent(data.noShow, 1)} icon={CircleAlert} tone="danger" hint="Target < 6%" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader>
-            <CardTitle>Collections — last 30 days</CardTitle>
-            <CardDescription>Split by payment mode</CardDescription>
+            <CardTitle>Collections — {days} days</CardTitle>
+            <CardDescription>Split by payment mode ({dateRange.from} to {dateRange.to})</CardDescription>
           </CardHeader>
           <CardContent>
             <RevenueTrendChart data={data.trend} />

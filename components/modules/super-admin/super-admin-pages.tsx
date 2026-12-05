@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react"
 import type { ColDef, ICellRendererParams } from "ag-grid-community"
-import { CloudUpload, DatabaseZap, Lock, Plus } from "lucide-react"
+import { CloudUpload, DatabaseZap, Lock, Plus, Save, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { DataGrid } from "@/components/data-grid"
 import { PersonCell, StatusCell } from "@/components/grid-cells"
 import { PageHeader } from "@/components/page-header"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -18,8 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { addDays, branchName, staff, TODAY } from "@/lib/data"
-import { formatNumber, ROLE_LABELS } from "@/lib/format"
+import { addDays, branches, branchName, CURRENT_USERS, ORGANISATION, staff, TODAY } from "@/lib/data"
+import { formatNumber, initials, ROLE_LABELS } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Role, Staff } from "@/lib/types"
 
@@ -281,6 +282,121 @@ export function MigrationPage() {
           </CardContent>
         </Card>
       )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Super Admin Profile
+// ---------------------------------------------------------------------------
+export function SuperAdminProfilePage() {
+  const user = CURRENT_USERS["super-admin"]
+  const [name, setName] = useState(user.name)
+  const [email, setEmail] = useState("vikram.malhotra@skinfinityderma.in")
+  const [phone, setPhone] = useState("+91 98201 44001")
+  const [twoFa, setTwoFa] = useState(true)
+  const [dailyDigest, setDailyDigest] = useState(true)
+  const [lowStockAlerts, setLowStockAlerts] = useState(true)
+
+  return (
+    <>
+      <PageHeader
+        title="My Profile"
+        description="Manage your account details, branch access, and security preferences."
+        actions={
+          <Button onClick={() => toast.success("Profile updated", { description: "Your preferences have been saved." })}>
+            <Save /> Save changes
+          </Button>
+        }
+      />
+      <div className="grid gap-4 xl:grid-cols-[340px_1fr]">
+        <Card>
+          <CardContent className="flex flex-col items-center gap-4 pt-6 text-center">
+            <Avatar className="size-20 rounded-2xl">
+              <AvatarFallback className="rounded-2xl bg-primary/10 text-xl font-semibold text-primary">
+                {initials(name)}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <h2 className="text-lg font-semibold">{name}</h2>
+              <p className="text-sm text-muted-foreground">{user.subtitle} · {ORGANISATION.name}</p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Badge variant="secondary" className="gap-1">
+                <ShieldCheck className="size-3.5 text-primary" /> Super Admin
+              </Badge>
+              <Badge variant="outline">All {branches.length} branches</Badge>
+            </div>
+            <div className="w-full space-y-2 border-t pt-4 text-left text-xs text-muted-foreground">
+              <div className="flex justify-between">
+                <span>Organisation GSTIN</span>
+                <span className="font-mono text-foreground">{ORGANISATION.gstin}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>2FA Protection</span>
+                <span className="font-medium text-emerald-600">{twoFa ? "Enabled" : "Disabled"}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Personal Details</CardTitle>
+              <CardDescription>Contact information used for system alerts and audit logs</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-name">Full name</Label>
+                <Input id="admin-name" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-role">Designation</Label>
+                <Input id="admin-role" readOnly value={user.subtitle} className="bg-muted/40" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-email">Email</Label>
+                <Input id="admin-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-phone">Mobile number</Label>
+                <Input id="admin-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Security &amp; Notifications</CardTitle>
+              <CardDescription>Control 2FA login verification and daily management digests</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <Label className="flex items-center justify-between gap-3 font-normal">
+                <div>
+                  <p className="font-medium">Two-factor authentication (2FA)</p>
+                  <p className="text-xs text-muted-foreground">Require OTP verification when signing in from a new device</p>
+                </div>
+                <Switch checked={twoFa} onCheckedChange={setTwoFa} />
+              </Label>
+              <Label className="flex items-center justify-between gap-3 font-normal">
+                <div>
+                  <p className="font-medium">Daily group collection digest</p>
+                  <p className="text-xs text-muted-foreground">Receive end-of-day revenue summary across all branches</p>
+                </div>
+                <Switch checked={dailyDigest} onCheckedChange={setDailyDigest} />
+              </Label>
+              <Label className="flex items-center justify-between gap-3 font-normal">
+                <div>
+                  <p className="font-medium">Critical low-stock &amp; expiry alerts</p>
+                  <p className="text-xs text-muted-foreground">Instant alert when pharmacy items hit reorder level</p>
+                </div>
+                <Switch checked={lowStockAlerts} onCheckedChange={setLowStockAlerts} />
+              </Label>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </>
   )
 }
