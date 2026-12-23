@@ -8,6 +8,7 @@ import { CalendarDays, CalendarPlus, CircleAlert, CircleCheck, DoorOpen, Search,
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { Button } from "@/components/ui/button"
+import { usePatients } from "@/components/use-patients"
 import {
   Dialog,
   DialogContent,
@@ -18,7 +19,7 @@ import {
 import { branchTeam, CATEGORY_COLORS, categoryOf } from "@/lib/calendar-colors"
 import { describeConflicts } from "@/lib/conflicts"
 import { addDays, addMinutes } from "@/lib/data/seed"
-import { branchName, getPatient, NOW_TIME, patients, procedures, rooms, staff, TODAY } from "@/lib/data"
+import { branchName, getPatient, NOW_TIME, procedures, rooms, staff, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime, initials, weekday } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Appointment } from "@/lib/types"
@@ -47,6 +48,8 @@ export function BookAppointmentDialog({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   initialSlot,
+  initialPatientId = "",
+  initialProcedureId = "PR-13",
   walkIn = false,
 }: {
   branchId: string
@@ -57,6 +60,8 @@ export function BookAppointmentDialog({
   open?: boolean
   onOpenChange?: (o: boolean) => void
   initialSlot?: BookingSlotPrefill | null
+  initialPatientId?: string
+  initialProcedureId?: string
   /** Patient is already at the clinic: book as an arrived walk-in. */
   walkIn?: boolean
 }) {
@@ -65,8 +70,8 @@ export function BookAppointmentDialog({
   const open = controlledOpen ?? internalOpen
   const setOpen = controlledOnOpenChange ?? setInternalOpen
 
-  const [patientId, setPatientId] = useState<string>("")
-  const [procedureId, setProcedureId] = useState("PR-13")
+  const [patientId, setPatientId] = useState<string>(initialPatientId)
+  const [procedureId, setProcedureId] = useState(initialProcedureId)
   const [date, setDate] = useState(defaultDate)
   const [start, setStart] = useState("15:00")
   const [doctorId, setDoctorId] = useState("")
@@ -76,12 +81,13 @@ export function BookAppointmentDialog({
   // null = show the part of the day that holds the selected time.
   const [periodTab, setPeriodTab] = useState<string | null>(null)
 
+  const patients = usePatients()
   const patientSelectData = useMemo(
     () =>
       patients
         .filter((p) => p.branchId === branchId)
         .map((p) => ({ value: p.id, label: `${p.name} · ${p.uhid} · ${p.phone}` })),
-    [branchId]
+    [patients, branchId]
   )
 
   useEffect(() => {
@@ -151,7 +157,7 @@ export function BookAppointmentDialog({
       description: `${hasConflict && allowOverlap ? "Overlapping slot marked · " : ""}WhatsApp confirmation sent to ${patient?.phone}`,
     })
     onBooked?.(appt)
-    setPatientId("")
+    setPatientId(initialPatientId)
     setRoomId("")
     setAllowOverlap(false)
     setOpen(false)

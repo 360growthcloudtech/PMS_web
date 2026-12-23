@@ -1,12 +1,13 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   AllCommunityModule,
   ModuleRegistry,
   themeQuartz,
   type ColDef,
   type GridOptions,
+  type GridReadyEvent,
   type RowClickedEvent,
 } from "ag-grid-community"
 import { AgGridReact } from "ag-grid-react"
@@ -52,6 +53,8 @@ export interface DataGridProps<T> {
   searchPlaceholder?: string
   exportName?: string
   toolbar?: React.ReactNode
+  /** Extra row between the toolbar and the table, e.g. filter chips. */
+  subToolbar?: React.ReactNode
   onRowClicked?: (row: T) => void
   gridOptions?: GridOptions<T>
   className?: string
@@ -67,6 +70,7 @@ export function DataGrid<T>({
   searchPlaceholder = "Search…",
   exportName,
   toolbar,
+  subToolbar,
   onRowClicked,
   gridOptions,
   className,
@@ -80,12 +84,28 @@ export function DataGrid<T>({
     []
   )
 
+  // Next keeps a page's state when you leave it, but the grid is rebuilt on return
+  // from the props of its first render. Hand it the current ones again.
+  const latest = useRef({ rowData, columnDefs, quickFilter })
+  useLayoutEffect(() => {
+    latest.current = { rowData, columnDefs, quickFilter }
+  }, [rowData, columnDefs, quickFilter])
+  const handleGridReady = useCallback((e: GridReadyEvent<T>) => {
+    const now = latest.current
+    e.api.updateGridOptions({ rowData: now.rowData, columnDefs: now.columnDefs, quickFilterText: now.quickFilter })
+  }, [])
+
   const exportCsv = useCallback(() => {
-    gridRef.current?.api.exportDataAsCsv({ fileName: `${exportName ?? "export"}.csv` })
+    gridRef.current?.api.exportDataAsCsv({
+      fileName: `${exportName ?? "export"}.csv`,
+      columnKeys: gridRef.current.api.getAllDisplayedColumns().filter((c) => c.getColId() !== "view"),
+    })
   }, [exportName])
 
   const handleRowClicked = useCallback(
     (e: RowClickedEvent<T>) => {
+      // A link inside the row navigates by itself.
+      if ((e.event?.target as Element | null)?.closest?.("a[href]")) return
       if (e.data && onRowClicked) onRowClicked(e.data)
     },
     [onRowClicked]
@@ -117,6 +137,7 @@ export function DataGrid<T>({
           </div>
         </div>
       )}
+      {subToolbar}
       <div style={autoHeight ? undefined : { height }} className={cn(onRowClicked && "[&_.ag-row]:cursor-pointer")}>
         <AgGridReact<T>
           ref={gridRef}
@@ -130,6 +151,7 @@ export function DataGrid<T>({
           paginationPageSizeSelector={[...new Set([10, 20, 50, 100, pageSize])].sort((a, b) => a - b)}
           domLayout={autoHeight ? "autoHeight" : "normal"}
           animateRows
+          onGridReady={handleGridReady}
           onRowClicked={onRowClicked ? handleRowClicked : undefined}
           {...gridOptions}
         />

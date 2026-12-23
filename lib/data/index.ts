@@ -63,6 +63,23 @@ const branchMap = byId(branches)
 const roomMap = byId(rooms)
 
 export const getPatient = (id: string) => patientMap.get(id)
+/** Use `registerPatient` from components/use-patients, which also updates open screens. */
+export function addPatientRecord(p: (typeof patients)[number]) {
+  patients.push(p)
+  patientMap.set(p.id, p)
+}
+/** Use `updatePatient` from components/use-patients. */
+export function replacePatientRecord(p: (typeof patients)[number]) {
+  const at = patients.findIndex((x) => x.id === p.id)
+  if (at >= 0) patients[at] = p
+  patientMap.set(p.id, p)
+}
+/** Use `createInvoice` or `collectPayment` from components/use-clinic-records. */
+export function saveInvoiceRecord(i: (typeof invoices)[number]) {
+  const at = invoices.findIndex((x) => x.id === i.id)
+  if (at >= 0) invoices[at] = i
+  else invoices.push(i)
+}
 export const getStaff = (id?: string) => (id ? staffMap.get(id) : undefined)
 export const getProcedure = (id: string) => procedureMap.get(id)
 export const getBranch = (id: string) => branchMap.get(id)

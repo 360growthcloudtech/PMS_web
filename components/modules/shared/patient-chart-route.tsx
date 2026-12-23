@@ -30,7 +30,8 @@ async function ResolvedChart({
   backHref: string
 }) {
   const { id } = await params
-  if (!getPatient(id)) notFound()
+  // Patients registered this session exist only in the browser.
+  if (!getPatient(id) && !id.startsWith("P-NEW-")) notFound()
   return <PatientChart patientId={id} mode={mode} backHref={backHref} />
 }
 

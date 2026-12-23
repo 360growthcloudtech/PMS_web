@@ -253,6 +253,7 @@ for (const appt of completed) {
   invoiceList.push({
     id: `IV-${pad(invSeq++, 5)}`,
     number,
+    appointmentId: appt.id,
     patientId: appt.patientId,
     branchId: appt.branchId,
     doctorId: appt.doctorId,

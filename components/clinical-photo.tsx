@@ -4,6 +4,11 @@ import { formatDate } from "@/lib/format"
 import { procedureName } from "@/lib/data"
 import { cn } from "@/lib/utils"
 
+export function photoBackground({ label, hue }: ClinicalPhoto) {
+  const after = label === "After"
+  return `radial-gradient(circle at 50% 40%, oklch(${after ? 0.86 : 0.8} 0.06 ${hue + 30}) 0%, oklch(${after ? 0.74 : 0.66} 0.08 ${hue + 20}) 45%, oklch(0.42 0.05 ${hue}) 100%)`
+}
+
 /** Placeholder for a clinical photo — real images would come from object storage. */
 export function ClinicalPhotoTile({ photo, className }: { photo: ClinicalPhoto; className?: string }) {
   const after = photo.label === "After"
@@ -11,9 +16,7 @@ export function ClinicalPhotoTile({ photo, className }: { photo: ClinicalPhoto; 
     <figure className={cn("group overflow-hidden rounded-xl border bg-card", className)}>
       <div
         className="relative flex aspect-[4/3] items-center justify-center"
-        style={{
-          background: `radial-gradient(circle at 50% 40%, oklch(${after ? 0.86 : 0.8} 0.06 ${photo.hue + 30}) 0%, oklch(${after ? 0.74 : 0.66} 0.08 ${photo.hue + 20}) 45%, oklch(0.42 0.05 ${photo.hue}) 100%)`,
-        }}
+        style={{ background: photoBackground(photo) }}
       >
         <ImageIcon className="size-8 text-white/50" />
         <span

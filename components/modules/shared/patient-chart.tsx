@@ -2,35 +2,22 @@
 
 import Link from "next/link"
 import { useMemo, useState } from "react"
-import type { ColDef } from "ag-grid-community"
-import {
-  ArrowLeft,
-  Cake,
-  CalendarPlus,
-  CircleAlert,
-  ClipboardList,
-  Droplet,
-  Mail,
-  MapPin,
-  MessageCircle,
-  PenLine,
-  Phone,
-  Plus,
-  Receipt,
-  Salad,
-  Trash2,
-} from "lucide-react"
+import { Select as MantineSelect } from "@mantine/core"
+import { ArrowLeft, Cake, CalendarDays, CalendarPlus, CircleAlert, Droplet, FileSignature, Gift, IdCard, Images, Mail, MapPin, MessageCircle, Package, Pencil, Phone, Pill, Receipt, Salad, UserRound } from "lucide-react"
 import { toast } from "sonner"
-import { ClinicalPhotoTile } from "@/components/clinical-photo"
-import { DataGrid } from "@/components/data-grid"
-import { dateFormatter, inrFormatter, StatusCell, timeFormatter } from "@/components/grid-cells"
-import { SignaturePad } from "@/components/signature-pad"
+import { useAppointments } from "@/components/appointment-store"
+import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
+import { InvoicePreview } from "@/components/invoice-preview"
+import { BillDialog, CollectDialog } from "@/components/modules/shared/bill-dialog"
+import { ConsentsTab, DietTab, FilesTab, LoyaltyTab, PackagesTab, PrescriptionsTab, SignConsentDialog } from "@/components/modules/shared/chart-tabs"
+import { MedicalPanel } from "@/components/modules/shared/medical-panel"
+import { RecordDialog } from "@/components/modules/shared/record-dialog"
+import { AddRecordMenu, BillRow, canBeBilled, Timeline, VisitCard, type Visit, type VisitActions } from "@/components/modules/shared/visit-timeline"
+import { PatientAvatar } from "@/components/patient-avatar"
+import { RegisterPatientDialog } from "@/components/register-patient-dialog"
 import { StatusBadge } from "@/components/status-badge"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -38,24 +25,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Progress } from "@/components/ui/progress"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
+import { useClinicRecords, withSessionsUsed } from "@/components/use-clinic-records"
+import { usePatients } from "@/components/use-patients"
 import {
   branchName,
   CURRENT_USERS,
-  getPatient,
-  getRoom,
   isBirthdayInCurrentMonth,
-  patientAppointments,
   patientConsents,
   patientDietCharts,
-  patientInvoices,
   patientLoyalty,
   patientNotes,
   patientPackages,
@@ -65,205 +44,137 @@ import {
   staffName,
   TODAY,
 } from "@/lib/data"
-import { formatDate, formatINR, formatTime, initials, ROLE_LABELS } from "@/lib/format"
-import { getStaff } from "@/lib/data"
-import type { Appointment, ClinicalNote, Invoice, LoyaltyTxn, Prescription } from "@/lib/types"
+import { dayDiff } from "@/lib/data/seed"
+import { formatDate, formatINR, formatTime } from "@/lib/format"
+import { NO_ALLERGIES } from "@/lib/medical"
+import type { Appointment, Invoice, Prescription, RecordKind, VisitRecord } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 type Mode = "admin" | "doctor"
 
+const SHOW = ["All visits", "Upcoming", "Completed", "With prescription", "Not billed", "Payment due"] as const
+
+const CLOSED = ["Cancelled", "Completed", "No Show"]
+
 function InfoRow({ icon: Icon, children }: { icon: typeof Phone; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
       <Icon className="size-3.5 shrink-0" />
-      <span className="truncate">{children}</span>
+      <span className="truncate" title={typeof children === "string" ? children : undefined}>
+        {children}
+      </span>
     </div>
   )
 }
 
-function NewPrescriptionDialog({ onSave }: { onSave: (rx: Prescription) => void }) {
-  const [open, setOpen] = useState(false)
-  const [diagnosis, setDiagnosis] = useState("")
-  const [advice, setAdvice] = useState("")
-  const [meds, setMeds] = useState([{ name: "", dosage: "", frequency: "", duration: "" }])
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <ClipboardList /> New prescription
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>New prescription</DialogTitle>
-          <DialogDescription>Appears instantly in the patient portal and can be shared on WhatsApp.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>Diagnosis</Label>
-            <Input value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} placeholder="e.g. Androgenetic alopecia" />
-          </div>
-          <div className="space-y-2">
-            <Label>Medicines</Label>
-            {meds.map((m, i) => (
-              <div key={i} className="grid grid-cols-[2fr_1fr_1.5fr_1fr_auto] gap-2">
-                {(["name", "dosage", "frequency", "duration"] as const).map((k) => (
-                  <Input
-                    key={k}
-                    placeholder={k[0].toUpperCase() + k.slice(1)}
-                    value={m[k]}
-                    onChange={(e) => setMeds(meds.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))}
-                  />
-                ))}
-                <Button variant="ghost" size="icon" aria-label="Remove" onClick={() => setMeds(meds.filter((_, j) => j !== i))}>
-                  <Trash2 />
-                </Button>
-              </div>
-            ))}
-            <Button variant="outline" size="sm" onClick={() => setMeds([...meds, { name: "", dosage: "", frequency: "", duration: "" }])}>
-              <Plus /> Add medicine
-            </Button>
-          </div>
-          <div className="space-y-2">
-            <Label>Advice</Label>
-            <Textarea value={advice} onChange={(e) => setAdvice(e.target.value)} placeholder="Lifestyle advice, follow-up…" />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!diagnosis}
-            onClick={() => {
-              onSave({
-                id: `RX-NEW-${Date.now()}`,
-                patientId: "",
-                doctorId: CURRENT_USERS.doctor.id,
-                date: TODAY,
-                diagnosis,
-                medicines: meds.filter((m) => m.name),
-                advice,
-              })
-              setOpen(false)
-              setDiagnosis("")
-              setAdvice("")
-              setMeds([{ name: "", dosage: "", frequency: "", duration: "" }])
-              toast.success("Prescription saved", { description: "Shared to patient portal and WhatsApp" })
-            }}
-          >
-            Save &amp; share
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
+/** Everything on the patient's file, with each record and bill placed on the visit it belongs to. */
+function useChart(patientId: string) {
+  const { appointments: all } = useAppointments()
+  const session = useClinicRecords()
 
-function ConsentDialog({ procedure }: { procedure: string }) {
-  const [signed, setSigned] = useState(false)
-  const [open, setOpen] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          <PenLine /> Sign on tablet
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Informed consent — {procedure}</DialogTitle>
-          <DialogDescription>Hand the tablet to the patient. The signed copy is stored against this procedure.</DialogDescription>
-        </DialogHeader>
-        <div className="max-h-32 space-y-2 overflow-y-auto rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-          <p>
-            I confirm that the nature, purpose, expected results, risks (including redness, swelling, bruising, infection and
-            pigmentation changes) and alternatives of the above procedure have been explained to me in a language I understand.
-          </p>
-          <p>I consent to clinical photographs being taken for my medical record. These will not be shared without my permission.</p>
-          <p>I understand my data is processed in line with the Digital Personal Data Protection Act, 2023.</p>
-        </div>
-        <SignaturePad onChange={setSigned} />
-        <DialogFooter>
-          <Button
-            disabled={!signed}
-            onClick={() => {
-              setOpen(false)
-              toast.success("Consent signed", { description: `Saved against ${procedure} with timestamp & device ID` })
-            }}
-          >
-            Save signed consent
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
+  return useMemo(() => {
+    const appointments = all.filter((a) => a.patientId === patientId).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))
+    const visits: (Visit & { appointment: Appointment })[] = appointments.map((appointment) => ({ appointment, records: [], photos: [], bills: [] }))
+    const loose: Visit = { records: [], photos: [], bills: [] }
+    const place = (match: (a: Appointment) => boolean): Visit => visits.find((v) => match(v.appointment)) ?? loose
+
+    // Older notes and prescriptions carry no visit id, so match them on what they do have.
+    for (const n of patientNotes(patientId)) {
+      const body = { kind: "note" as const, fields: [{ label: n.type, text: n.text }] }
+      place((a) => a.date === n.date && a.end === n.time && procedureName(a.procedureId) === n.title).records.push({ ...body, id: n.id, patientId, byId: n.authorId, date: n.date, time: n.time })
+    }
+    for (const rx of patientPrescriptions(patientId)) {
+      const visit = place((a) => a.date === rx.date && a.doctorId === rx.doctorId && a.type !== "Procedure" && a.status === "Completed")
+      visit.records.push({ kind: "prescription", prescription: rx, id: rx.id, patientId, byId: rx.doctorId, date: rx.date, time: visit.appointment?.end ?? "" })
+    }
+    const photos = patientPhotos(patientId)
+    // An "after" photo is taken up to a day later.
+    for (const p of photos) place((a) => a.procedureId === p.procedureId && a.status === "Completed" && dayDiff(p.date, a.date) >= 0 && dayDiff(p.date, a.date) <= 1).photos.push(p)
+
+    const added = session.records.filter((r) => r.patientId === patientId)
+    for (const r of added) place((a) => a.id === r.appointmentId).records.push(r)
+
+    const bills = session.invoices.filter((i) => i.patientId === patientId).reverse()
+    for (const b of bills) place((a) => a.id === b.appointmentId).bills.push(b)
+
+    const records = [...visits, loose].flatMap((v) => v.records)
+    return {
+      visits,
+      loose,
+      photos,
+      bills,
+      added: new Set(added),
+      records,
+      loyalty: [...session.loyalty.filter((l) => l.patientId === patientId).reverse(), ...patientLoyalty(patientId)],
+      packages: withSessionsUsed(patientPackages(patientId), session.sessionsUsed),
+      consents: patientConsents(patientId).map((c) => (session.signedConsents.includes(c.id) ? { ...c, status: "Signed" as const, signedVia: "Tablet" as const, date: TODAY } : c)),
+    }
+  }, [all, session, patientId])
 }
 
 export function PatientChart({ patientId, mode, backHref }: { patientId: string; mode: Mode; backHref: string }) {
-  const patient = getPatient(patientId)
-  const [extraNotes, setExtraNotes] = useState<ClinicalNote[]>([])
-  const [extraRx, setExtraRx] = useState<Prescription[]>([])
-  const [noteText, setNoteText] = useState("")
-  const [noteType, setNoteType] = useState<ClinicalNote["type"]>("Consultation")
+  const patient = usePatients().find((p) => p.id === patientId)
+  const { visits, loose, photos, bills, added, records, loyalty, packages, consents } = useChart(patientId)
+  const diet = patientDietCharts(patientId)
 
-  const data = useMemo(
-    () => ({
-      appointments: patientAppointments(patientId),
-      invoices: patientInvoices(patientId),
-      packages: patientPackages(patientId),
-      loyalty: patientLoyalty(patientId),
-      notes: patientNotes(patientId),
-      prescriptions: patientPrescriptions(patientId),
-      consents: patientConsents(patientId),
-      photos: patientPhotos(patientId),
-      diet: patientDietCharts(patientId),
-    }),
-    [patientId]
-  )
+  const [show, setShow] = useState<(typeof SHOW)[number]>("All visits")
+  const [booking, setBooking] = useState<{ procedureId?: string } | null>(null)
+  const [adding, setAdding] = useState<{ kind: RecordKind; appointment?: Appointment; repeat?: Prescription } | null>(null)
+  const [billing, setBilling] = useState<{ visit?: Visit; blank?: boolean } | null>(null)
+  const [collecting, setCollecting] = useState<Invoice | null>(null)
+  const [preview, setPreview] = useState<Invoice | null>(null)
 
-  const apptCols = useMemo<ColDef<Appointment>[]>(
-    () => [
-      { field: "date", valueFormatter: dateFormatter, sort: "desc", maxWidth: 130 },
-      { field: "start", headerName: "Time", valueFormatter: timeFormatter, maxWidth: 110 },
-      { field: "procedureId", headerName: "Procedure", valueFormatter: (p) => procedureName(p.value), minWidth: 200 },
-      { field: "doctorId", headerName: "Doctor", valueFormatter: (p) => staffName(p.value) },
-      { field: "therapistId", headerName: "Therapist", valueFormatter: (p) => staffName(p.value) },
-      { field: "roomId", headerName: "Room", valueFormatter: (p) => getRoom(p.value)?.name ?? "" },
-      { field: "status", cellRenderer: StatusCell, maxWidth: 130 },
-    ],
-    []
-  )
-  const invCols = useMemo<ColDef<Invoice>[]>(
-    () => [
-      { field: "number", headerName: "Invoice", minWidth: 180 },
-      { field: "date", valueFormatter: dateFormatter, sort: "desc" },
-      { headerName: "Items", valueGetter: (p) => p.data?.items.map((i) => i.description).join(", "), minWidth: 220 },
-      { field: "total", valueFormatter: inrFormatter },
-      { field: "paid", valueFormatter: inrFormatter },
-      { field: "mode", maxWidth: 110 },
-      { field: "status", cellRenderer: StatusCell, maxWidth: 110 },
-    ],
-    []
-  )
-  const loyaltyCols = useMemo<ColDef<LoyaltyTxn>[]>(
-    () => [
-      { field: "date", valueFormatter: dateFormatter },
-      { field: "type", cellRenderer: StatusCell },
-      { field: "points", cellClass: (p) => (p.value < 0 ? "text-rose-600" : "text-emerald-600") },
-      { field: "reference", minWidth: 200 },
-      { field: "balance" },
-    ],
-    []
-  )
+  const [birthdayOpen, setBirthdayOpen] = useState(isBirthdayInCurrentMonth(patient?.dob))
 
   if (!patient) return <p className="text-muted-foreground">Patient not found.</p>
 
-  const notes = [...extraNotes, ...data.notes]
-  const prescriptions = [...extraRx, ...data.prescriptions]
-  const upcoming = data.appointments.filter((a) => a.date >= TODAY && !["Cancelled", "Completed", "No Show"].includes(a.status)).at(-1)
-  const hasAllergy = patient.allergies !== "None known"
-  const isBirthdayMonth = isBirthdayInCurrentMonth(patient.dob)
-  const [birthdayOpen, setBirthdayOpen] = useState(isBirthdayMonth)
+  const me = mode === "doctor" ? CURRENT_USERS.doctor.id : CURRENT_USERS["super-admin"].id
+  const canBill = mode === "admin"
+  const isUpcoming = (a: Appointment) => a.date >= TODAY && !CLOSED.includes(a.status)
+  const upcoming = visits.map((v) => v.appointment).filter(isUpcoming).reverse()
+  const next = upcoming.at(0)
+  const todayVisit = visits.find((v) => v.appointment.date === TODAY && canBeBilled(v.appointment))?.appointment
+  const unbilled = visits.filter((v) => !v.bills.length && canBeBilled(v.appointment))
+  // Staff outside the doctor portal enter prescriptions on behalf of the treating doctor.
+  const doctorFor = (a?: Appointment) => (mode === "doctor" ? me : ((a ?? visits[0]?.appointment)?.doctorId ?? me))
+
+  const shown = visits.filter((v) => {
+    if (show === "Upcoming") return isUpcoming(v.appointment)
+    if (show === "Completed") return v.appointment.status === "Completed"
+    if (show === "With prescription") return v.records.some((r) => r.kind === "prescription")
+    if (show === "Not billed") return unbilled.includes(v)
+    if (show === "Payment due") return v.bills.some((b) => b.paid < b.total)
+    return true
+  })
+  const groups = [
+    { title: "Upcoming", visits: shown.filter((v) => isUpcoming(v.appointment)).reverse() },
+    { title: "Past visits", visits: shown.filter((v) => !isUpcoming(v.appointment)) },
+  ].filter((g) => g.visits.length)
+  const hasLoose = loose.records.length + loose.photos.length + loose.bills.length > 0
+
+  const actions: VisitActions = {
+    onAdd: (kind, appointment) => setAdding({ kind, appointment }),
+    onBill: canBill ? (visit, blank) => setBilling({ visit, blank }) : undefined,
+    onOpenBill: setPreview,
+    onCollect: canBill ? setCollecting : undefined,
+    isRemovable: (r: VisitRecord) => added.has(r),
+  }
+  const pendingConsent = (a: Appointment) => (isUpcoming(a) ? consents.find((c) => c.procedureId === a.procedureId && c.status === "Pending") : undefined)
+
+  const billed = bills.reduce((s, b) => s + b.total, 0)
+  const paid = bills.reduce((s, b) => s + b.paid, 0)
+  const prescriptions = records.flatMap((r) => (r.kind === "prescription" ? [r.prescription] : [])).sort((a, b) => b.date.localeCompare(a.date))
+  const fileCount = photos.length + records.reduce((n, r) => n + (r.kind === "files" ? r.files.length : 0), 0)
+  const tabs = [
+    ["visits", "Visits", CalendarDays, visits.length],
+    ["billing", "Billing", Receipt, bills.length],
+    ["rx", "Prescriptions", Pill, prescriptions.length],
+    ["files", "Photos & files", Images, fileCount],
+    ["consents", "Consents", FileSignature, consents.length],
+    ["packages", "Packages", Package, packages.length],
+    ["loyalty", "Loyalty", Gift, null],
+    ["diet", "Diet charts", Salad, diet.length],
+  ] as const
 
   return (
     <>
@@ -297,309 +208,254 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" asChild>
-          <Link href={backHref}>
-            <ArrowLeft /> Back
-          </Link>
-        </Button>
-      </div>
 
-      <Card>
-        <CardContent className="flex flex-wrap items-start gap-6">
-          <Avatar className="size-16">
-            <AvatarFallback className="bg-primary/10 text-lg text-primary">{initials(patient.name)}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-56 flex-1 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">{patient.name}</h1>
-              <StatusBadge status={patient.status} />
-              {patient.tags.map((t) => (
-                <Badge key={t} variant="outline">
-                  {t}
-                </Badge>
-              ))}
-            </div>
-            <p className="font-mono text-xs text-muted-foreground">
-              {patient.uhid} · {patient.gender}, {patient.age} yrs · DOB {formatDate(patient.dob)}
-            </p>
-            <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-              <InfoRow icon={Phone}>{patient.phone}</InfoRow>
-              <InfoRow icon={Mail}>{patient.email}</InfoRow>
-              <InfoRow icon={MapPin}>
-                {patient.city} · Home branch: {branchName(patient.branchId)}
-              </InfoRow>
-              <InfoRow icon={Droplet}>Blood group {patient.bloodGroup}</InfoRow>
+      <header className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 p-3">
+          <div className="flex min-w-72 flex-1 items-center gap-3">
+            <Button variant="ghost" size="icon-sm" asChild>
+              <Link href={backHref} aria-label="Back to patients" title="Back to patients">
+                <ArrowLeft />
+              </Link>
+            </Button>
+            <PatientAvatar patient={patient} className="size-14" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="mr-1 text-lg leading-tight font-semibold tracking-tight">{patient.name}</h1>
+                <StatusBadge status={patient.status} />
+                {patient.tags.map((t) => (
+                  <Badge key={t} variant="outline">
+                    {t}
+                  </Badge>
+                ))}
+              </div>
+              <p className="text-[13px] text-muted-foreground">
+                <span className="font-mono text-xs text-foreground">{patient.uhid}</span> · {patient.gender}
+                {patient.age > 0 && `, ${patient.age} yrs`}
+                {patient.dob && ` · Born ${formatDate(patient.dob)}`}
+              </p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid min-w-64 flex-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+            <InfoRow icon={Phone}>{[patient.phone, patient.altPhone].filter(Boolean).join(", ")}</InfoRow>
+            <InfoRow icon={Mail}>{patient.email || "No email"}</InfoRow>
+            <InfoRow icon={MapPin}>{[patient.address, patient.city, patient.pincode, `${branchName(patient.branchId)} branch`].filter(Boolean).join(", ")}</InfoRow>
+            <InfoRow icon={Droplet}>Blood group {patient.bloodGroup || "not recorded"}</InfoRow>
+            {(patient.occupation || patient.language) && <InfoRow icon={UserRound}>{[patient.occupation, patient.language && `Speaks ${patient.language}`].filter(Boolean).join(" · ")}</InfoRow>}
+            {patient.abhaId && <InfoRow icon={IdCard}>ABHA {patient.abhaId}</InfoRow>}
+          </div>
+          <dl className="grid grid-cols-4 divide-x rounded-xl border bg-muted/40 max-sm:w-full max-sm:grid-cols-2 max-sm:divide-x-0">
             {[
-              { label: "Visits", value: patient.visits },
+              { label: "Visits", value: visits.filter((v) => v.appointment.status === "Completed").length },
               { label: "Lifetime value", value: formatINR(patient.totalSpent) },
-              { label: "Pending due", value: formatINR(patient.pendingDue), alert: patient.pendingDue > 0 },
-              { label: "Loyalty points", value: patient.loyaltyPoints },
+              { label: "Due", value: formatINR(patient.pendingDue), alert: patient.pendingDue > 0 },
+              { label: "Points", value: patient.loyaltyPoints },
             ].map((s) => (
-              <div key={s.label} className="min-w-28 rounded-lg border bg-muted/30 px-3 py-2">
-                <p className="text-xs text-muted-foreground">{s.label}</p>
-                <p className={`font-semibold tabular-nums ${s.alert ? "text-rose-600 dark:text-rose-400" : ""}`}>{s.value}</p>
+              <div key={s.label} className="px-3 py-1.5">
+                <dt className="text-xs whitespace-nowrap text-muted-foreground">{s.label}</dt>
+                <dd className={cn("text-sm font-semibold tabular-nums", s.alert && "text-destructive")}>{s.value}</dd>
               </div>
             ))}
-          </div>
-          <div className="flex w-full flex-wrap gap-2 border-t pt-4">
-            <Button size="sm" variant="outline" onClick={() => toast.success("Appointment booking opened")}>
-              <CalendarPlus /> Book appointment
+          </dl>
+        </div>
+        {patient.allergies !== NO_ALLERGIES && (
+          <p role="alert" className="flex items-center gap-2 border-t border-destructive/20 bg-destructive/10 px-4 py-1.5 text-[13px] text-destructive">
+            <CircleAlert className="size-4 shrink-0" />
+            <span>
+              <b className="font-semibold">Allergy:</b> {patient.allergies}
+            </span>
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 px-3 py-2 [&_button]:text-[13px]!">
+          <Button size="sm" onClick={() => setBooking({})}>
+            <CalendarPlus /> Book appointment
+          </Button>
+          {canBill && (
+            <Button size="sm" variant="outline" onClick={() => setBilling({})}>
+              <Receipt /> Counter bill
             </Button>
-            {mode === "admin" && (
-              <Button size="sm" variant="outline" onClick={() => toast.success("Invoice draft created")}>
-                <Receipt /> New invoice
-              </Button>
-            )}
-            <Button size="sm" variant="outline" onClick={() => toast.success("WhatsApp message queued", { description: patient.phone })}>
-              <MessageCircle /> WhatsApp
-            </Button>
-            {patient.pendingDue > 0 && (
-              <Button size="sm" variant="outline" onClick={() => toast.success("Payment reminder sent", { description: "WhatsApp + SMS with pay link" })}>
-                <CircleAlert /> Send payment reminder
-              </Button>
-            )}
-            {upcoming && (
-              <span className="ml-auto self-center text-sm text-muted-foreground">
-                Next visit: <span className="font-medium text-foreground">{formatDate(upcoming.date)}, {formatTime(upcoming.start)}</span> ·{" "}
-                {procedureName(upcoming.procedureId)}
-              </span>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {hasAllergy && (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>Allergy alert</AlertTitle>
-          <AlertDescription>{patient.allergies}</AlertDescription>
-        </Alert>
-      )}
-
-      <Tabs defaultValue={mode === "doctor" ? "notes" : "visits"}>
-        <TabsList className="flex-wrap">
-          <TabsTrigger value="visits">Visits ({data.appointments.length})</TabsTrigger>
-          <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
-          <TabsTrigger value="rx">Prescriptions ({prescriptions.length})</TabsTrigger>
-          <TabsTrigger value="photos">Photos ({data.photos.length})</TabsTrigger>
-          <TabsTrigger value="consents">Consents ({data.consents.length})</TabsTrigger>
-          <TabsTrigger value="packages">Packages ({data.packages.length})</TabsTrigger>
-          <TabsTrigger value="billing">Bills ({data.invoices.length})</TabsTrigger>
-          <TabsTrigger value="loyalty">Loyalty</TabsTrigger>
-          <TabsTrigger value="diet">Diet charts</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="visits">
-          <DataGrid rowData={data.appointments} columnDefs={apptCols} autoHeight hideSearch />
-        </TabsContent>
-
-        <TabsContent value="notes" className="grid gap-4 lg:grid-cols-[1fr_360px]">
-          <Card>
-            <CardHeader>
-              <CardTitle>Clinical notes</CardTitle>
-              <CardDescription>Consultation and session notes with author and history</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ol className="relative space-y-5 border-l pl-6">
-                {notes.map((n) => {
-                  const author = getStaff(n.authorId)
-                  return (
-                    <li key={n.id} className="relative">
-                      <span className="absolute top-1.5 -left-[29px] size-2.5 rounded-full border-2 border-background bg-primary" />
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="font-medium text-foreground">{formatDate(n.date)}</span>
-                        <span>{formatTime(n.time)}</span>
-                        <Badge variant="secondary">{n.type}</Badge>
-                        <span>
-                          by {author?.name ?? "—"} ({author ? ROLE_LABELS[author.role] : ""})
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm font-medium">{n.title}</p>
-                      <p className="text-sm text-muted-foreground">{n.text}</p>
-                    </li>
-                  )
-                })}
-              </ol>
-            </CardContent>
-          </Card>
-          <Card className="h-fit">
-            <CardHeader>
-              <CardTitle>Add note</CardTitle>
-              <CardDescription>Signed as {mode === "doctor" ? CURRENT_USERS.doctor.name : CURRENT_USERS["super-admin"].name}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Select value={noteType} onValueChange={(v) => setNoteType(v as ClinicalNote["type"])}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {["Consultation", "Session", "Counselling"].map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Textarea rows={6} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Findings, treatment given, advice, next steps…" />
-              <Button
-                className="w-full"
-                disabled={!noteText.trim()}
-                onClick={() => {
-                  setExtraNotes([
-                    {
-                      id: `NT-NEW-${extraNotes.length}`,
-                      patientId,
-                      authorId: mode === "doctor" ? CURRENT_USERS.doctor.id : CURRENT_USERS["super-admin"].id,
-                      date: TODAY,
-                      time: "12:30",
-                      type: noteType,
-                      title: `${noteType} note`,
-                      text: noteText,
-                    },
-                    ...extraNotes,
-                  ])
-                  setNoteText("")
-                  toast.success("Note saved to patient history")
-                }}
-              >
-                Save note
-              </Button>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="rx" className="space-y-4">
-          {mode === "doctor" && (
-            <div className="flex justify-end">
-              <NewPrescriptionDialog onSave={(rx) => setExtraRx([{ ...rx, patientId }, ...extraRx])} />
-            </div>
           )}
-          <div className="grid gap-4 md:grid-cols-2">
-            {prescriptions.map((rx) => (
-              <Card key={rx.id}>
-                <CardHeader>
-                  <CardTitle className="text-base">{rx.diagnosis}</CardTitle>
-                  <CardDescription>
-                    {formatDate(rx.date)} · {staffName(rx.doctorId)}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <ul className="space-y-1.5 text-sm">
-                    {rx.medicines.map((m) => (
-                      <li key={m.name} className="flex justify-between gap-3 border-b border-dashed pb-1.5 last:border-0">
-                        <span className="font-medium">{m.name}</span>
-                        <span className="text-right text-muted-foreground">
-                          {m.dosage} · {m.frequency} · {m.duration}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {rx.advice && <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">Advice: {rx.advice}</p>}
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
+          <Button size="sm" variant="outline" onClick={() => toast.success("WhatsApp message queued", { description: patient.phone })}>
+            <MessageCircle /> WhatsApp
+          </Button>
+          {patient.pendingDue > 0 && (
+            <Button size="sm" variant="outline" onClick={() => toast.success("Payment reminder sent", { description: "WhatsApp + SMS with pay link" })}>
+              <CircleAlert /> Payment reminder
+            </Button>
+          )}
+          <RegisterPatientDialog defaultBranch={patient.branchId} base={backHref.replace(/\/patients$/, "")} patient={patient}>
+            <Button size="sm" variant="outline">
+              <Pencil /> Edit profile
+            </Button>
+          </RegisterPatientDialog>
+          {next && (
+            <span className="ml-auto text-[13px] text-muted-foreground">
+              Next visit{" "}
+              <b className="font-medium text-foreground">
+                {next.date === TODAY ? "today" : formatDate(next.date)}, {formatTime(next.start)}
+              </b>{" "}
+              · {procedureName(next.procedureId)}
+            </span>
+          )}
+        </div>
+      </header>
 
-        <TabsContent value="photos">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {data.photos.map((p) => (
-              <ClinicalPhotoTile key={p.id} photo={p} />
+      <div className="-mt-2 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <Tabs defaultValue="visits" className="@container min-w-0">
+          <TabsList className="grid h-auto! w-full grid-cols-4 gap-1 rounded-xl border bg-card p-1 shadow-xs @min-[48rem]:flex">
+            {tabs.map(([value, label, Icon, count]) => (
+              <TabsTrigger
+                key={value}
+                value={value}
+                className="group/tab h-9 flex-auto rounded-lg px-2 text-[13px]! font-medium! text-foreground/80 hover:bg-primary/10 hover:text-primary data-active:bg-primary! data-active:text-primary-foreground! max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 max-sm:px-0 max-sm:text-[11px]!"
+              >
+                {/* Icons make way for the labels when the row gets tight. */}
+                <Icon className="text-primary group-data-active/tab:text-primary-foreground sm:hidden @min-[60rem]:block" aria-hidden />
+                {label}
+                {!!count && (
+                  <span className="min-w-5 rounded-full bg-primary/10 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-primary tabular-nums group-data-active/tab:bg-white/25 group-data-active/tab:text-primary-foreground max-sm:absolute max-sm:top-0.5 max-sm:right-1 max-sm:min-w-4 max-sm:px-1 max-sm:leading-4">
+                    {count}
+                  </span>
+                )}
+                {value === "consents" && consents.some((c) => c.status === "Pending") && <span className="size-2 rounded-full bg-amber-500 ring-2 ring-card max-sm:absolute max-sm:top-1 max-sm:left-2" role="img" aria-label="Signature needed" />}
+              </TabsTrigger>
             ))}
-          </div>
-          {!data.photos.length && <p className="text-sm text-muted-foreground">No photos yet.</p>}
-        </TabsContent>
+          </TabsList>
 
-        <TabsContent value="consents">
-          <Card>
-            <CardContent className="divide-y">
-              {data.consents.map((c) => (
-                <div key={c.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">{procedureName(c.procedureId)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(c.date)} · via {c.signedVia} · witness {c.witness}
-                    </p>
-                  </div>
-                  <StatusBadge status={c.status} />
-                  {c.status === "Pending" && <ConsentDialog procedure={procedureName(c.procedureId)} />}
+          <TabsContent value="visits" className="mt-1 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <MantineSelect size="xs" className="w-44" aria-label="Show visits" allowDeselect={false} data={[...SHOW]} value={show} onChange={(v) => v && setShow(v as typeof show)} />
+              <span className="text-xs text-muted-foreground">
+                {shown.length} of {visits.length} visits
+              </span>
+              <span className="ml-auto">
+                <AddRecordMenu label="Add without a visit" onAdd={(kind) => setAdding({ kind })} />
+              </span>
+            </div>
+            {groups.map((g) => (
+              <Timeline key={g.title} title={g.title}>
+                {g.visits.map((v) => {
+                  const consent = v.appointment && pendingConsent(v.appointment)
+                  return <VisitCard key={v.appointment?.id} visit={v} actions={actions} consent={consent && <SignConsentDialog consent={consent} />} />
+                })}
+              </Timeline>
+            ))}
+            {show === "All visits" && hasLoose && (
+              <Timeline title="Other records">
+                <VisitCard visit={loose} actions={actions} />
+              </Timeline>
+            )}
+            {!groups.length && !(show === "All visits" && hasLoose) && (
+              <div className="rounded-xl border border-dashed p-8 text-center text-[13px] text-muted-foreground">{visits.length ? "No visits match this view." : "No visits yet. Book an appointment to start the chart."}</div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="billing" className="mt-1 space-y-4">
+            <dl className="grid grid-cols-3 divide-x rounded-xl border bg-card">
+              {[
+                { label: "Billed", value: billed },
+                { label: "Received", value: paid },
+                { label: "Due", value: billed - paid, alert: billed > paid },
+              ].map((s) => (
+                <div key={s.label} className="px-4 py-2">
+                  <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                  <dd className={cn("text-base font-semibold tabular-nums", s.alert && "text-destructive")}>{formatINR(s.value)}</dd>
                 </div>
               ))}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="packages" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {data.packages.map((pk) => {
-            const left = pk.totalSessions - pk.usedSessions
-            return (
-              <Card key={pk.id}>
-                <CardHeader>
-                  <CardTitle className="text-base">{pk.name}</CardTitle>
-                  <CardDescription>
-                    Bought {formatDate(pk.purchasedOn)} · valid till {formatDate(pk.validTill)}
-                  </CardDescription>
-                  <CardAction>
-                    <Badge variant={left ? "secondary" : "outline"}>{left ? `${left} left` : "Used up"}</Badge>
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <Progress value={(pk.usedSessions / pk.totalSessions) * 100} />
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>
-                      {pk.usedSessions} of {pk.totalSessions} sessions used
-                    </span>
-                    <span>{formatINR(pk.amount)}</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">1 session is auto-deducted each time this procedure is billed.</p>
-                </CardContent>
-              </Card>
-            )
-          })}
-          {!data.packages.length && <p className="text-sm text-muted-foreground">No packages purchased.</p>}
-        </TabsContent>
-
-        <TabsContent value="billing">
-          <DataGrid rowData={data.invoices} columnDefs={invCols} autoHeight hideSearch />
-        </TabsContent>
-
-        <TabsContent value="loyalty">
-          <DataGrid rowData={data.loyalty} columnDefs={loyaltyCols} height={420} hideSearch pageSize={10} />
-        </TabsContent>
-
-        <TabsContent value="diet" className="space-y-4">
-          {mode === "doctor" && (
-            <div className="flex justify-end">
-              <Button size="sm" onClick={() => toast.success("Diet chart sent on WhatsApp", { description: patient.phone })}>
-                <Salad /> Issue diet chart
-              </Button>
-            </div>
-          )}
-          {data.diet.map((d) => (
-            <Card key={d.id}>
-              <CardHeader>
-                <CardTitle className="text-base">{d.title}</CardTitle>
-                <CardDescription>
-                  {formatDate(d.date)} · {staffName(d.doctorId)} · Goal: {d.goal}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {d.meals.map((m) => (
-                  <div key={m.time} className="rounded-lg border p-3">
-                    <p className="text-xs font-medium text-primary">{m.time}</p>
-                    <p className="text-sm">{m.items}</p>
-                  </div>
+            </dl>
+            {canBill && unbilled.length > 0 && (
+              <section className="overflow-hidden rounded-xl border bg-card">
+                <h2 className="border-b bg-muted/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground">Visits without a bill</h2>
+                <ul className="divide-y">
+                  {unbilled.map((v) => (
+                    <li key={v.appointment.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
+                      <span className="w-24 text-muted-foreground tabular-nums">{formatDate(v.appointment.date)}</span>
+                      <span className="min-w-40 flex-1 font-medium">
+                        {procedureName(v.appointment.procedureId)} <span className="text-xs font-normal text-muted-foreground">{staffName(v.appointment.doctorId)}</span>
+                      </span>
+                      <StatusBadge status={v.appointment.status} />
+                      <Button size="sm" className="text-[13px]!" onClick={() => setBilling({ visit: v })}>
+                        <Receipt /> Create bill
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section className="overflow-hidden rounded-xl border bg-card">
+              <h2 className="border-b bg-muted/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground">Bills</h2>
+              <ul className="divide-y">
+                {bills.map((b) => (
+                  <li key={b.id} className="space-y-0.5 px-3 py-2">
+                    <BillRow bill={b} onOpen={() => setPreview(b)} onCollect={canBill ? () => setCollecting(b) : undefined} />
+                    <p className="pl-6.5 text-xs text-muted-foreground">
+                      {formatDate(b.date)} · {b.items.map((i) => (i.qty > 1 ? `${i.description} × ${i.qty}` : i.description)).join(", ")} · {staffName(b.doctorId)}
+                    </p>
+                  </li>
                 ))}
-              </CardContent>
-            </Card>
-          ))}
-          {!data.diet.length && <p className="text-sm text-muted-foreground">No diet charts issued.</p>}
-        </TabsContent>
-      </Tabs>
+                {!bills.length && <li className="px-3 py-6 text-center text-[13px] text-muted-foreground">No bills yet.</li>}
+              </ul>
+            </section>
+          </TabsContent>
+
+          <TabsContent value="rx" className="mt-1 space-y-4">
+            <PrescriptionsTab
+              prescriptions={prescriptions}
+              onAdd={() => setAdding({ kind: "prescription", appointment: todayVisit })}
+              onRepeat={(repeat) => setAdding({ kind: "prescription", appointment: todayVisit, repeat })}
+            />
+          </TabsContent>
+
+          <TabsContent value="files" className="mt-1 space-y-4">
+            <FilesTab photos={photos} records={records} onAdd={() => setAdding({ kind: "files", appointment: todayVisit })} />
+          </TabsContent>
+
+          <TabsContent value="consents" className="mt-1 space-y-4">
+            <ConsentsTab consents={consents} upcoming={upcoming} phone={patient.phone} />
+          </TabsContent>
+
+          <TabsContent value="packages" className="mt-1 space-y-4">
+            <PackagesTab packages={packages} upcoming={upcoming} onBook={(procedureId) => setBooking({ procedureId })} />
+          </TabsContent>
+
+          <TabsContent value="loyalty" className="mt-1 space-y-4">
+            <LoyaltyTab points={patient.loyaltyPoints} ledger={loyalty} bills={bills} onOpenBill={setPreview} onUse={canBill ? () => setBilling({}) : undefined} />
+          </TabsContent>
+
+          <TabsContent value="diet" className="mt-1 space-y-4">
+            <DietTab charts={diet} phone={patient.phone} canIssue={mode === "doctor"} />
+          </TabsContent>
+        </Tabs>
+        <MedicalPanel patient={patient} packages={packages} records={records.filter((r) => added.has(r))} />
+      </div>
+
+      {booking && <BookAppointmentDialog branchId={patient.branchId} trigger={null} open onOpenChange={(o) => !o && setBooking(null)} initialPatientId={patient.id} initialProcedureId={booking.procedureId} />}
+      {adding && (
+        <RecordDialog
+          kind={adding.kind}
+          patient={patient}
+          appointment={adding.appointment}
+          authorId={me}
+          doctorId={mode === "admin" && adding.repeat ? adding.repeat.doctorId : doctorFor(adding.appointment)}
+          repeat={adding.repeat}
+          onOpenChange={(o) => !o && setAdding(null)}
+        />
+      )}
+      {billing && (
+        <BillDialog
+          patient={patient}
+          appointment={billing.visit?.appointment}
+          extraProcedureIds={billing.visit?.records.flatMap((r) => (r.kind === "procedures" ? r.procedureIds : []))}
+          blank={billing.blank}
+          packages={packages}
+          onOpenChange={(o) => !o && setBilling(null)}
+          onCreated={(invoice) => {
+            setBilling(null)
+            setPreview(invoice)
+          }}
+        />
+      )}
+      {collecting && <CollectDialog invoice={collecting} onOpenChange={(o) => !o && setCollecting(null)} />}
+      <InvoicePreview invoice={preview} onOpenChange={(o) => !o && setPreview(null)} />
     </>
   )
 }

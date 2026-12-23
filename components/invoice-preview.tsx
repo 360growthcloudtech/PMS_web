@@ -71,10 +71,10 @@ export function InvoicePreview({ invoice, onOpenChange }: { invoice: Invoice | n
               <div className="ml-auto max-w-64 space-y-1">
                 {[
                   ["Subtotal", invoice.subtotal],
-                  ["Discount", -invoice.discount],
+                  ["Discount", 0 - invoice.discount],
                   ["CGST 9%", invoice.gstAmount / 2],
                   ["SGST 9%", invoice.gstAmount / 2],
-                  ["Loyalty redeemed", -invoice.loyaltyRedeemed],
+                  ["Loyalty redeemed", 0 - invoice.loyaltyRedeemed],
                 ].map(([k, v]) => (
                   <div key={k as string} className="flex justify-between text-muted-foreground">
                     <span>{k}</span>

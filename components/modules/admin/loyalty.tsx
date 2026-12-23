@@ -10,13 +10,8 @@ import { PageHeader, StatCard } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { addDays, getPatient, inBranch, loyaltyLedger, patients, TODAY } from "@/lib/data"
 import { formatNumber } from "@/lib/format"
+import { TIERS } from "@/lib/loyalty"
 import type { LoyaltyTxn } from "@/lib/types"
-
-const TIERS = [
-  { name: "Silver", min: 0, perk: "1 pt per ₹100" },
-  { name: "Gold", min: 1000, perk: "1.25× points, priority booking" },
-  { name: "Platinum", min: 3000, perk: "1.5× points, free consult every quarter" },
-]
 
 export function LoyaltyModule() {
   const { branch } = useBranch()

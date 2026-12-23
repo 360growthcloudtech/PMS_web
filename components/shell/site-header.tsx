@@ -19,7 +19,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { inBranch, notifications, patients } from "@/lib/data"
+import { usePatients } from "@/components/use-patients"
+import { inBranch, notifications } from "@/lib/data"
 import type { PortalConfig } from "@/lib/navigation"
 
 function PageTitle({ portal }: { portal: PortalConfig }) {
@@ -56,6 +57,7 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
   const [open, setOpen] = useState(false)
   const router = useRouter()
   const { branch } = useBranch()
+  const patients = usePatients()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

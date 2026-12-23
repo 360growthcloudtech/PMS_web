@@ -5,6 +5,7 @@ import type { ColDef } from "ag-grid-community"
 import { Banknote, Check, ChevronsUpDown, CreditCard, Gift, Globe, IndianRupee, KeyRound, Package, Plus, Receipt, ShieldCheck, Smartphone, Trash2, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
+import { useClinicRecords } from "@/components/use-clinic-records"
 import { DataGrid } from "@/components/data-grid"
 import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
 import { dateFormatter, inrFormatter, PatientIdCell, StatusCell } from "@/components/grid-cells"
@@ -39,15 +40,9 @@ import {
   TODAY,
 } from "@/lib/data"
 import { formatINR, formatINRCompact } from "@/lib/format"
+import { RETAIL_PRODUCTS } from "@/lib/bill"
 import { cn } from "@/lib/utils"
 import type { CardNetwork, Invoice, PaymentMode } from "@/lib/types"
-
-const PRODUCTS = [
-  { id: "RT-1", name: "Sunscreen SPF 50", price: 1250 },
-  { id: "RT-2", name: "Minoxidil 5% Solution", price: 950 },
-  { id: "RT-3", name: "Vitamin C Serum", price: 1800 },
-  { id: "RT-4", name: "Biotin Supplements (60 tabs)", price: 700 },
-]
 
 interface Line {
   key: string
@@ -99,7 +94,7 @@ function NewInvoice({ branchId }: { branchId: string }) {
 
   const add = () => {
     const proc = procedures.find((p) => p.id === addItem)
-    const prod = PRODUCTS.find((p) => p.id === addItem)
+    const prod = RETAIL_PRODUCTS.find((p) => p.id === addItem)
     const item = proc ? { ref: proc.id, description: proc.name, rate: proc.price } : prod ? { ref: prod.id, description: prod.name, rate: prod.price } : null
     if (!item) return
     const key = `l${lines.length + 1}-${addItem}`
@@ -233,7 +228,7 @@ function NewInvoice({ branchId }: { branchId: string }) {
                     {p.name} · {formatINR(p.price)}
                   </SelectItem>
                 ))}
-                {PRODUCTS.map((p) => (
+                {RETAIL_PRODUCTS.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     🛍 {p.name} · {formatINR(p.price)}
                   </SelectItem>
@@ -420,6 +415,7 @@ function NewInvoice({ branchId }: { branchId: string }) {
 
 export function BillingModule() {
   const { branch } = useBranch()
+  const { invoices } = useClinicRecords()
   const [status, setStatus] = useState<"all" | Invoice["status"]>("all")
   const [dateRange, setDateRange] = useState<DateRangeValue>({
     from: addDays(TODAY, -44),
@@ -432,7 +428,7 @@ export function BillingModule() {
       inBranch(invoices, branch)
         .filter((i) => i.date >= dateRange.from && i.date <= dateRange.to && (status === "all" || i.status === status))
         .reverse(),
-    [branch, status, dateRange]
+    [invoices, branch, status, dateRange]
   )
   const today = sumInvoices(inBranch(invoices, branch).filter((i) => i.date === TODAY))
   const month = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= addDays(TODAY, -29)))

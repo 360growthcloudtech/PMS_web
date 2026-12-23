@@ -1,250 +1,172 @@
 "use client"
 
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
-import dayjs from "dayjs"
-import { Select as MantineSelect, TextInput } from "@mantine/core"
-import { DatePickerInput } from "@mantine/dates"
-import type { ColDef } from "ag-grid-community"
-import { Cake, CircleAlert, Link2, QrCode, UserPlus, Users } from "lucide-react"
-import { toast } from "sonner"
+import type { ColDef, GridOptions, ICellRendererParams } from "ag-grid-community"
+import { ArrowRight, CircleAlert, Eye, Package, QrCode, UserPlus, Users } from "lucide-react"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
-import { dateFormatter, inrFormatter, PersonCell, StatusCell, TagsCell } from "@/components/grid-cells"
-import { PageHeader, StatCard } from "@/components/page-header"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { addDays, branches, branchName, inBranch, isBirthdayInCurrentMonth, patients, TODAY } from "@/lib/data"
+import { dateFormatter, inrFormatter, StatusCell, TagsCell } from "@/components/grid-cells"
+import { PatientAvatar } from "@/components/patient-avatar"
+import { matchesFilters, NO_FILTERS, PatientActiveFilters, PatientDateFilter, PatientFilterSheet } from "@/components/patient-filters"
+import { RegisterPatientDialog } from "@/components/register-patient-dialog"
+import { SelfRegistrationDialog } from "@/components/self-registration-dialog"
+import { usePatients } from "@/components/use-patients"
+import { addDays, branchName, inBranch, TODAY } from "@/lib/data"
 import { formatINRCompact, formatNumber } from "@/lib/format"
 import type { Patient } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
-function QrPlaceholder() {
-  // Deterministic pseudo-QR pattern for the mock registration link.
-  const cells = Array.from({ length: 21 * 21 }, (_, i) => {
-    const x = i % 21
-    const y = Math.floor(i / 21)
-    const finder = (cx: number, cy: number) => x >= cx && x < cx + 7 && y >= cy && y < cy + 7
-    if (finder(0, 0) || finder(14, 0) || finder(0, 14)) {
-      const lx = x % 14 === x ? x : x - 14
-      const ly = y % 14 === y ? y : y - 14
-      const edge = lx === 0 || lx === 6 || ly === 0 || ly === 6
-      const core = lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4
-      return edge || core
-    }
-    return ((x * 7 + y * 13 + x * y) % 5) < 2
-  })
+const GRID_OPTIONS: GridOptions<Patient> = {
+  rowHeight: 60,
+  // Filtering lives in the filter panel, so the headers only sort.
+  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 110, cellStyle: { lineHeight: "58px" } },
+}
+
+function PatientCell({ data }: ICellRendererParams<Patient>) {
+  if (!data) return null
   return (
-    <div className="grid size-40 grid-cols-21 gap-0 rounded-lg border bg-white p-2" style={{ gridTemplateColumns: "repeat(21, 1fr)" }}>
-      {cells.map((on, i) => (
-        <div key={i} className={on ? "bg-zinc-900" : "bg-white"} />
-      ))}
+    <div className="flex h-full items-center gap-3">
+      <PatientAvatar patient={data} />
+      <div className="min-w-0 leading-tight">
+        <div className="truncate font-medium">{data.name}</div>
+        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{data.uhid}</div>
+      </div>
     </div>
-  )
-}
-
-function RegisterPatientDialog({ defaultBranch }: { defaultBranch: string }) {
-  const [open, setOpen] = useState(false)
-  const [phone, setPhone] = useState("")
-  const [name, setName] = useState("")
-  const [dob, setDob] = useState("")
-  const digits = phone.replace(/\D/g, "").slice(-10)
-  const duplicate = digits.length === 10 ? patients.find((p) => p.phone.replace(/\D/g, "").endsWith(digits)) : undefined
-  const birthdayMonth = isBirthdayInCurrentMonth(dob)
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <UserPlus /> Register patient
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Register new patient</DialogTitle>
-          <DialogDescription>Front-desk entry. Duplicate check runs on the mobile number as you type.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1 sm:col-span-2">
-            <TextInput
-              label="Mobile number"
-              required
-              placeholder="+91 98765 43210"
-              value={phone}
-              onChange={(e) => setPhone(e.currentTarget.value)}
-              description={`Try ${patients[3].phone} to see the duplicate check.`}
-            />
-          </div>
-          {duplicate && (
-            <Alert variant="destructive" className="sm:col-span-2">
-              <CircleAlert />
-              <AlertTitle>Patient already exists</AlertTitle>
-              <AlertDescription>
-                {duplicate.name} · {duplicate.uhid} · registered at {branchName(duplicate.branchId)}. Open the existing profile
-                instead of creating a duplicate.
-              </AlertDescription>
-            </Alert>
-          )}
-          <TextInput label="Full name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-          <TextInput label="Email" type="email" placeholder="name@example.com" />
-          <MantineSelect
-            label="Gender"
-            defaultValue="Female"
-            data={["Female", "Male", "Other"]}
-            comboboxProps={{ withinPortal: false }}
-          />
-          <DatePickerInput
-            label="Date of birth"
-            placeholder="Pick date of birth"
-            value={dob ? dayjs(dob).toDate() : null}
-            onChange={(d) => setDob(d ? dayjs(d).format("YYYY-MM-DD") : "")}
-            valueFormat="DD MMM YYYY"
-            popoverProps={{ withinPortal: false }}
-          />
-          {birthdayMonth && (
-            <Alert className="sm:col-span-2 border-rose-500/40 bg-rose-500/10">
-              <Cake className="text-rose-500" />
-              <AlertTitle>Birthday falls in the current month!</AlertTitle>
-              <AlertDescription>
-                {name || "This client"} has a birthday this month — welcome them with the Skinfinity Birthday Privilege offer.
-              </AlertDescription>
-            </Alert>
-          )}
-          <MantineSelect
-            label="Branch"
-            defaultValue={defaultBranch === "all" ? branches[0].id : defaultBranch}
-            data={branches.filter((b) => b.status === "Active").map((b) => ({ value: b.id, label: b.name }))}
-            comboboxProps={{ withinPortal: false }}
-          />
-          <MantineSelect
-            label="How did they hear about us?"
-            defaultValue="Walk-in"
-            data={["Walk-in", "Referral", "Instagram", "Google", "Online Link", "QR Code"]}
-            comboboxProps={{ withinPortal: false }}
-          />
-          <div className="sm:col-span-2">
-            <TextInput label="Known allergies / medical history" placeholder="e.g. Lidocaine, diabetes" />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!!duplicate || digits.length !== 10 || !name}
-            onClick={() => {
-              setOpen(false)
-              toast.success(`${name} registered`, { description: "UHID generated · Welcome message sent on WhatsApp" })
-              setName("")
-              setPhone("")
-            }}
-          >
-            Register
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function SelfRegistrationDialog() {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline">
-          <QrCode /> Self-registration QR
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Self-registration</DialogTitle>
-          <DialogDescription>Patients scan at the front desk or open the link to fill their own details.</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col items-center gap-4 py-2">
-          <QrPlaceholder />
-          <div className="flex w-full items-center gap-2">
-            <Input readOnly value="https://skinfinityderma.in/register?b=MUM" className="font-mono text-xs" />
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => toast.success("Link copied")}
-              aria-label="Copy link"
-            >
-              <Link2 />
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
   )
 }
 
 export function PatientsModule({ base }: { base: string }) {
   const { branch } = useBranch()
   const router = useRouter()
-  const rows = useMemo(() => inBranch(patients, branch), [branch])
+  const patients = usePatients()
+  const rows = useMemo(() => inBranch(patients, branch), [patients, branch])
+  const [filters, setFilters] = useState(NO_FILTERS)
+  // A branch picked in the panel only applies while all branches are shown.
+  const applied = useMemo(() => (branch === "all" ? filters : { ...filters, lists: { ...filters.lists, branch: undefined } }), [filters, branch])
+  const visible = useMemo(() => rows.filter((p) => matchesFilters(p, applied)), [rows, applied])
+  const filterProps = { patients: rows, value: applied, onChange: setFilters, shown: visible.length }
 
   const columnDefs = useMemo<ColDef<Patient>[]>(
     () => [
-      { field: "name", headerName: "Patient", cellRenderer: PersonCell, minWidth: 220, pinned: "left" },
+      {
+        field: "name",
+        headerName: "Patient",
+        cellRenderer: PatientCell,
+        // Lets the search box find UHIDs, and mobiles typed without spaces.
+        getQuickFilterText: (p) => `${p.data.name} ${p.data.uhid} ${p.data.phone.replace(/\D/g, "")}`,
+        minWidth: 240,
+        pinned: "left",
+      },
       { field: "phone", headerName: "Mobile", minWidth: 150 },
       { field: "gender", maxWidth: 110 },
-      { field: "age", maxWidth: 90, filter: "agNumberColumnFilter" },
-      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all" },
+      { field: "age", maxWidth: 90 },
+      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all", minWidth: 140 },
       { field: "lastVisit", headerName: "Last visit", valueFormatter: dateFormatter, sort: "desc", minWidth: 130 },
-      { field: "visits", maxWidth: 100, filter: "agNumberColumnFilter" },
-      { field: "totalSpent", headerName: "Lifetime value", valueFormatter: inrFormatter, filter: "agNumberColumnFilter" },
+      { field: "visits", maxWidth: 100 },
+      { field: "totalSpent", headerName: "Lifetime value", valueFormatter: inrFormatter, minWidth: 125 },
       {
         field: "pendingDue",
         headerName: "Due",
         valueFormatter: inrFormatter,
         cellClass: (p) => (p.value > 0 ? "text-rose-600 dark:text-rose-400 font-medium" : "text-muted-foreground"),
-        filter: "agNumberColumnFilter",
       },
       { field: "loyaltyPoints", headerName: "Points", maxWidth: 110 },
       { field: "source", minWidth: 120 },
       { field: "tags", cellRenderer: TagsCell, cellDataType: false, minWidth: 250, sortable: false },
       { field: "status", cellRenderer: StatusCell, maxWidth: 120 },
+      {
+        colId: "view",
+        headerName: "View",
+        pinned: "right",
+        width: 72,
+        minWidth: 72,
+        flex: 0,
+        sortable: false,
+        resizable: false,
+        cellRenderer: ({ data }: ICellRendererParams<Patient>) =>
+          data && (
+            <div className="flex h-full items-center">
+              <Link
+                href={`${base}/patients/${data.id}`}
+                prefetch={false}
+                title="View profile"
+                aria-label={`View ${data.name}`}
+                className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary transition-colors outline-none hover:bg-primary hover:text-primary-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Eye className="size-4" />
+              </Link>
+            </div>
+          ),
+      },
     ],
-    [branch]
+    [branch, base]
   )
 
   const due = rows.reduce((s, p) => s + p.pendingDue, 0)
-  const newThisMonth = rows.filter((p) => p.registeredOn >= addDays(TODAY, -29)).length
+  const stats = [
+    { label: "Total patients", value: formatNumber(rows.length), icon: Users, tone: "bg-primary/10 text-primary", hint: "Includes migrated records" },
+    { label: "New in 30 days", value: formatNumber(rows.filter((p) => p.registeredOn >= addDays(TODAY, -29)).length), icon: UserPlus, tone: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
+    { label: "Package holders", value: formatNumber(rows.filter((p) => p.tags.includes("Package holder")).length), icon: Package, tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+    { label: "Outstanding dues", value: formatINRCompact(due), icon: CircleAlert, tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  ]
 
   return (
     <>
-      <PageHeader
-        title="Patients"
-        description="Every patient has one profile across all branches — history, notes, photos, consents, packages and bills."
-        actions={
-          <>
-            <SelfRegistrationDialog />
-            <RegisterPatientDialog defaultBranch={branch} />
-          </>
-        }
-      />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Total patients" value={formatNumber(rows.length)} icon={Users} hint="Includes migrated records" />
-        <StatCard label="New in last 30 days" value={newThisMonth} icon={UserPlus} tone="info" />
-        <StatCard label="Active package holders" value={rows.filter((p) => p.tags.includes("Package holder")).length} tone="success" icon={Users} />
-        <StatCard label="Outstanding dues" value={formatINRCompact(due)} tone="warning" icon={CircleAlert} />
+      <h1 className="sr-only">Patients</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <dl className="grid flex-1 grid-cols-2 rounded-2xl border bg-card shadow-xs max-xl:basis-full lg:h-13 lg:grid-cols-4 lg:divide-x">
+          {stats.map((s) => (
+            <div key={s.label} className="flex items-center gap-2.5 px-3 py-1.5" title={s.hint}>
+              <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", s.tone)}>
+                <s.icon className="size-4" />
+              </span>
+              <div className="flex min-w-0 flex-col-reverse">
+                <dt className="truncate text-xs text-muted-foreground">{s.label}</dt>
+                <dd className="text-base leading-tight font-semibold tabular-nums">{s.value}</dd>
+              </div>
+            </div>
+          ))}
+        </dl>
+          <SelfRegistrationDialog>
+            <button className="group flex h-13 items-center gap-3 rounded-2xl border bg-card py-2 pr-4 pl-2 text-left shadow-xs transition-all outline-none hover:border-primary/40 hover:shadow-md focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px">
+              <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-sidebar text-white">
+                <QrCode className="size-[18px]" />
+                {/* Scanner line that sweeps down the code on hover. */}
+                <span className="absolute inset-x-1 top-1/2 h-0.5 -translate-y-5 rounded-full bg-chart-3 shadow-[0_0_6px_var(--chart-3)] transition-transform duration-700 group-hover:translate-y-5" />
+              </span>
+              <span className="leading-tight">
+                <span className="block text-sm font-semibold">Self-registration QR</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">Patient scans and fills</span>
+              </span>
+            </button>
+          </SelfRegistrationDialog>
+          <RegisterPatientDialog defaultBranch={branch} base={base}>
+            <button className="group flex h-13 items-center gap-3 rounded-2xl bg-linear-to-br from-primary to-sidebar py-2 pr-4 pl-2 text-left text-white shadow-sm transition-all outline-none hover:shadow-lg hover:shadow-primary/25 focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-chart-3 text-slate-900 transition-transform duration-300 group-hover:scale-105">
+                <UserPlus className="size-[18px]" />
+              </span>
+              <span className="leading-tight">
+                <span className="block text-sm font-semibold">Register patient</span>
+                <span className="mt-0.5 block text-xs text-white/75">Add at the front desk</span>
+              </span>
+              <ArrowRight className="ml-1 size-4 text-white/75 transition-transform duration-300 group-hover:translate-x-1" />
+            </button>
+          </RegisterPatientDialog>
       </div>
       <DataGrid
-        rowData={rows}
+        rowData={visible}
         columnDefs={columnDefs}
         height={620}
+        gridOptions={GRID_OPTIONS}
+        toolbar={
+          <>
+            <PatientDateFilter value={applied} onChange={setFilters} />
+            <PatientFilterSheet {...filterProps} singleBranch={branch !== "all"} />
+          </>
+        }
+        subToolbar={<PatientActiveFilters {...filterProps} />}
         searchPlaceholder="Search name, UHID, phone…"
         exportName="patients"
         onRowClicked={(p) => router.push(`${base}/patients/${p.id}`)}

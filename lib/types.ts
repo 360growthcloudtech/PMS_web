@@ -90,6 +90,8 @@ export interface Patient {
   id: string
   uhid: string
   name: string
+  /** Photo URL. An illustrated portrait is shown when missing. */
+  photo?: string
   gender: "Female" | "Male" | "Other"
   age: number
   dob: string
@@ -98,6 +100,15 @@ export interface Patient {
   branchId: string
   city: string
   bloodGroup: string
+  altPhone?: string
+  address?: string
+  pincode?: string
+  language?: string
+  occupation?: string
+  abhaId?: string
+  family?: { name: string; relation: string; phone: string }[]
+  medicalHistory?: string[]
+  notify?: { sms: boolean; email: boolean; messages: string[] }
   registeredOn: string
   lastVisit: string
   source: "Walk-in" | "Online Link" | "QR Code" | "Referral" | "Instagram" | "Google" | "Migrated"
@@ -183,6 +194,8 @@ export interface InvoiceItem {
 
 export interface Invoice {
   id: string
+  /** Visit this bill is for; missing on counter sales. */
+  appointmentId?: string
   number: string
   patientId: string
   branchId: string
@@ -271,6 +284,27 @@ export interface Prescription {
   medicines: { name: string; dosage: string; frequency: string; duration: string }[]
   advice: string
 }
+
+export type RecordBody =
+  | { kind: "vitals"; vitals: { label: string; value: string }[] }
+  | { kind: "note"; fields: { label: string; text: string }[] }
+  | { kind: "prescription"; prescription: Prescription }
+  | { kind: "files"; caption: string; files: { name: string; url: string; image: boolean; size: number }[] }
+  | { kind: "lab"; tests: string[]; instructions: string }
+  | { kind: "plan"; items: { procedureId: string; sessions: number }[]; note: string }
+  | { kind: "procedures"; procedureIds: string[]; note: string }
+
+export type RecordKind = RecordBody["kind"]
+
+/** Something added to a patient's chart, usually during a visit. */
+export type VisitRecord = {
+  id: string
+  patientId: string
+  appointmentId?: string
+  byId: string
+  date: string
+  time: string
+} & RecordBody
 
 export interface Consent {
   id: string
