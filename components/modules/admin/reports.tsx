@@ -38,6 +38,7 @@ import {
 } from "@/lib/data"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
+import { roomUtilisation } from "@/lib/rooms"
 import { formatINR, formatINRCompact, formatPercent, weekday } from "@/lib/format"
 
 type DayRow = ReturnType<typeof revenueByDay>[number]
@@ -73,6 +74,7 @@ export function ReportsModule() {
   const byDoctor = useMemo(() => revenueByDoctor(branch, from, to), [branch, from, to])
   const hoursUtil = useMemo(() => therapistHoursUtilisation(branch, days, from, to), [branch, days, from, to])
   const serviceUtil = useMemo(() => therapistServiceUtilisation(branch, days, from, to), [branch, days, from, to])
+  const roomRows = useMemo(() => roomUtilisation(appointments, branch, from, to, days), [branch, from, to, days])
   const docSegments = useMemo(() => doctorUtilisationAndSegments(branch, from, to), [branch, from, to])
   const productSales = useMemo(() => productSalesReport(branch, from, to), [branch, from, to])
   const misRows = useMemo(() => misReport(branch, misGranularity, from, to), [branch, misGranularity, from, to])
@@ -124,6 +126,18 @@ export function ReportsModule() {
       { field: "total", headerName: "Collected", valueFormatter: inrFormatter, cellClass: "font-semibold" },
     ],
     []
+  )
+  const roomCols = useMemo<ColDef<(typeof roomRows)[number]>[]>(
+    () => [
+      { field: "room", minWidth: 160 },
+      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all" },
+      { field: "type" },
+      { field: "bookings", maxWidth: 130 },
+      { field: "hours", headerName: "Hours booked", maxWidth: 150 },
+      { field: "utilisation", cellRenderer: ProgressCell, minWidth: 180, sort: "desc" },
+      { field: "status", headerName: "Condition", valueFormatter: (p) => (p.value === "Maintenance" ? "Under maintenance" : "In use") },
+    ],
+    [branch]
   )
   const docCols = useMemo<ColDef<(typeof byDoctor)[number]>[]>(
     () => [
@@ -260,11 +274,12 @@ export function ReportsModule() {
       </div>
 
       <Tabs defaultValue="daily">
-        <TabsList className="flex-wrap">
+        <TabsList className="h-auto! flex-wrap justify-start [&>button]:h-7 [&>button]:flex-none">
           <TabsTrigger value="daily">Day-wise billing</TabsTrigger>
           <TabsTrigger value="category">Category-wise</TabsTrigger>
           <TabsTrigger value="doctor">Doctor utilisation &amp; segments</TabsTrigger>
           <TabsTrigger value="utilisation">Therapist utilisation</TabsTrigger>
+          <TabsTrigger value="rooms">Room utilisation</TabsTrigger>
           <TabsTrigger value="products">Product sales</TabsTrigger>
           <TabsTrigger value="mis">MIS (M/W/D/H)</TabsTrigger>
           <TabsTrigger value="zone">Zone dashboard</TabsTrigger>
@@ -372,6 +387,23 @@ export function ReportsModule() {
             </CardHeader>
             <CardContent>
               <DataGrid rowData={serviceUtil} columnDefs={serviceUtilCols} height={420} exportName="therapist-service-utilisation" searchPlaceholder="Search therapist or service…" toolbar={<ExportButtons name="therapist-service-utilisation" />} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="rooms" className="mt-2 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <StatCard label="Average utilisation" value={formatPercent(roomRows.reduce((s, r) => s + r.utilisation, 0) / Math.max(1, roomRows.length))} tone="info" />
+            <StatCard label="Room bookings" value={roomRows.reduce((s, r) => s + r.bookings, 0)} />
+            <StatCard label="Under maintenance" value={roomRows.filter((r) => r.status === "Maintenance").length} hint={`of ${roomRows.length} rooms, now`} tone="warning" />
+          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Room &amp; OT utilisation</CardTitle>
+              <CardDescription>Booked hours against opening hours (9 AM to 8 PM, every day in the range)</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <DataGrid rowData={roomRows} columnDefs={roomCols} height={420} exportName="room-utilisation" hideSearch toolbar={<ExportButtons name="room-utilisation" />} />
             </CardContent>
           </Card>
         </TabsContent>

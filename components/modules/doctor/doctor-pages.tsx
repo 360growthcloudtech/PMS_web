@@ -75,9 +75,8 @@ export function DoctorSchedule() {
         onDateChange={setDate}
         view={view}
         onViewChange={setView}
-        resource="doctor"
-        fixedResourceIds={[DOCTOR_ID]}
-        onSelect={setSelected}
+        doctorId={DOCTOR_ID}
+        onEdit={setSelected}
       />
       <AppointmentSheet appointment={selected} onOpenChange={(o) => !o && setSelected(null)} patientHref={(id) => `/doctor/patients/${id}`} />
     </>

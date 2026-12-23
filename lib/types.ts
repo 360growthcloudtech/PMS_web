@@ -158,6 +158,19 @@ export interface Appointment {
   arrivedAt?: string
 }
 
+/** Time during which a doctor (or the whole branch) cannot be booked. */
+export interface CalendarBlock {
+  id: string
+  branchId: string
+  /** Undefined blocks every doctor in the branch. */
+  doctorId?: string
+  date: string
+  start: string
+  end: string
+  allDay: boolean
+  reason: string
+}
+
 export type PaymentMode = "Cash" | "Card" | "UPI" | "Package"
 
 export interface InvoiceItem {

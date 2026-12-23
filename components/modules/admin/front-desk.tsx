@@ -41,6 +41,7 @@ import {
   sumInvoices,
   TODAY,
 } from "@/lib/data"
+import { roomStatusNow } from "@/lib/rooms"
 import { formatINR, formatINRCompact, formatTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -71,16 +72,10 @@ export function FrontDeskDashboard({ base }: { base: string }) {
   const waitingCount = todays.filter((a) => ["Arrived", "Waiting"].includes(a.status)).length
 
   const branchRooms = useMemo(() => inBranch(rooms, branch), [branch])
-  const inSessionByRoom = useMemo(() => {
-    const map = new Map<string, (typeof todays)[number]>()
-    for (const a of todays) {
-      if (a.status === "In Session") map.set(a.roomId, a)
-    }
-    return map
-  }, [todays])
+  const roomStatuses = useMemo(() => branchRooms.map((room) => ({ room, now: roomStatusNow(room, appointments) })), [branchRooms, appointments])
 
-  const occupiedCount = branchRooms.filter((r) => inSessionByRoom.has(r.id) || r.status === "Occupied").length
-  const freeRooms = branchRooms.filter((r) => !inSessionByRoom.has(r.id) && r.status === "Available")
+  const occupiedCount = roomStatuses.filter((r) => r.now.state === "busy").length
+  const freeRooms = roomStatuses.filter((r) => r.now.state === "free").map((r) => r.room)
   const freeSummary = freeRooms.slice(0, 2).map((r) => r.name).join(" & ") || "All busy"
 
   const todayInvoices = useMemo(
@@ -207,9 +202,6 @@ export function FrontDeskDashboard({ base }: { base: string }) {
                     {showAllQueue ? "Show top 8" : `View all (${totalQueueCount})`}
                   </Button>
                 )}
-                <Button size="xs" variant="ghost" asChild>
-                  <Link href={`${base}/live`}>Live board</Link>
-                </Button>
               </div>
             </CardHeader>
             <CardContent className="overflow-x-auto p-0">
@@ -304,15 +296,14 @@ export function FrontDeskDashboard({ base }: { base: string }) {
               <CardTitle>Room &amp; Suite Live Status</CardTitle>
               <CardAction>
                 <Button variant="ghost" size="xs" asChild>
-                  <Link href={`${base}/rooms`}>Manage rooms</Link>
+                  <Link href={`${base}/appointments`}>Open calendar</Link>
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {branchRooms.slice(0, 8).map((r) => {
-                const active = inSessionByRoom.get(r.id)
-                const isOccupied = !!active || r.status === "Occupied"
-                const isCleaning = r.status === "Cleaning"
+              {roomStatuses.slice(0, 8).map(({ room: r, now }) => {
+                const isOccupied = now.state === "busy"
+                const isCleaning = now.state === "cleaning"
                 return (
                   <div
                     key={r.id}
@@ -327,11 +318,11 @@ export function FrontDeskDashboard({ base }: { base: string }) {
                   >
                     <p className="font-semibold">{r.name}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {active
-                        ? `Occupied · ${staffName(active.doctorId)}`
+                      {now.appointment
+                        ? `${now.label} · ${staffName(now.appointment.doctorId)}`
                         : isCleaning
                           ? "Sanitizing · Ready soon"
-                          : r.status === "Maintenance"
+                          : now.state === "maintenance"
                             ? "Maintenance"
                             : "Available Now"}
                     </p>

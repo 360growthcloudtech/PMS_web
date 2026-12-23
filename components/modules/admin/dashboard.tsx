@@ -152,8 +152,8 @@ export function AdminDashboard({ base }: { base: string }) {
             <CardDescription>Remaining appointments today</CardDescription>
             <CardAction>
               <Button variant="ghost" size="sm" asChild>
-                <Link href={`${base}/live`}>
-                  Live board <ArrowRight />
+                <Link href={`${base}/appointments`}>
+                  Appointments <ArrowRight />
                 </Link>
               </Button>
             </CardAction>

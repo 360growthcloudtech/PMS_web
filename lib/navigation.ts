@@ -6,7 +6,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   DatabaseZap,
-  DoorOpen,
   FileText,
   Gift,
   HeartPulse,
@@ -58,10 +57,8 @@ const adminOperations = (base: string): NavGroup[] => [
       { title: "Reception desk", href: `${base}/front-desk`, icon: ClipboardCheck },
       { title: "Pharmacy", href: `${base}/pharmacy`, icon: Pill },
       { title: "Pipeline", href: `${base}/pipeline`, icon: TrendingUp },
-      { title: "Live status", href: `${base}/live`, icon: Activity, badge: "Live" },
       { title: "Appointments", href: `${base}/appointments`, icon: CalendarDays },
       { title: "Patients", href: `${base}/patients`, icon: Users },
-      { title: "Rooms & OT", href: `${base}/rooms`, icon: DoorOpen },
     ],
   },
   {

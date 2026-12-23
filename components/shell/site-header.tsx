@@ -1,8 +1,7 @@
 "use client"
 
-import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { Bell, CircleAlert, CircleCheck, Info, Search } from "lucide-react"
 import { useBranch } from "@/components/branch-context"
 import { Badge } from "@/components/ui/badge"
@@ -21,8 +20,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { inBranch, notifications, patients } from "@/lib/data"
-import { formatDate } from "@/lib/format"
-import { TODAY } from "@/lib/data"
 import type { PortalConfig } from "@/lib/navigation"
 
 function PageTitle({ portal }: { portal: PortalConfig }) {
@@ -170,22 +167,39 @@ function Notifications() {
   )
 }
 
+const subscribeToSeconds = (onTick: () => void) => {
+  const timer = setInterval(onTick, 1000)
+  return () => clearInterval(timer)
+}
+const currentSecond = () => Math.floor(Date.now() / 1000)
+
+const dateFormat = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })
+
+/** Date and time from the visitor's browser. Empty on the server, which cannot know it. */
+function LiveClock() {
+  const second = useSyncExternalStore<number | null>(subscribeToSeconds, currentSecond, () => null)
+  if (second === null) return null
+  const now = new Date(second * 1000)
+  return (
+    <time dateTime={now.toISOString()} className="hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:inline">
+      {dateFormat.format(now)} · <span className="font-medium text-foreground">{timeFormat.format(now)}</span>
+    </time>
+  )
+}
+
 export function SiteHeader({ portal }: { portal: PortalConfig }) {
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b border-[#2D5F9A]/25 bg-[#DCEAF6]/95 px-4 backdrop-blur-md dark:border-[#6BC3B6]/20 dark:bg-[#132238]/95">
-      <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <Link href={portal.base} className="text-muted-foreground hover:text-foreground max-sm:hidden">
-          {portal.name}
-        </Link>
-        <span className="text-muted-foreground max-sm:hidden">/</span>
+    <header className="print:hidden sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b border-[#2D5F9A]/25 bg-[#DCEAF6]/95 px-4 backdrop-blur-md dark:border-[#6BC3B6]/20 dark:bg-[#132238]/95">
+      {/* On phones this is the only way to open the navigation. */}
+      <SidebarTrigger className="-ml-1 md:hidden" />
+      <div className="flex min-w-0 items-center text-base">
         <Suspense fallback={<span className="font-medium">{portal.name}</span>}>
           <PageTitle portal={portal} />
         </Suspense>
       </div>
       <div className="ml-auto flex items-center gap-2">
-        <span className="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline">{formatDate(TODAY)}</span>
+        <LiveClock />
         <GlobalSearch portal={portal} />
         {portal.key !== "patient" && <BranchSwitcher />}
         <Notifications />

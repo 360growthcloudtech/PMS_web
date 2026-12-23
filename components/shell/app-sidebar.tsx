@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Suspense } from "react"
+import { Suspense, useRef, useState } from "react"
 import { ChevronsUpDown, LogOut, UserRound } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -25,7 +25,6 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
 } from "@/components/ui/sidebar"
 import { CURRENT_USERS, ORGANISATION } from "@/lib/data"
 import { initials } from "@/lib/format"
@@ -45,12 +44,11 @@ function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: strin
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
               asChild
-              tooltip={item.title}
               isActive={pathname ? isActive(pathname, item.href, base) : false}
               className="data-[active=true]:bg-[#2D5F9A] data-[active=true]:text-white data-[active=true]:shadow-xs hover:bg-white/10"
             >
               <Link href={item.href}>
-                <item.icon className="size-[18px] shrink-0" />
+                <item.icon />
                 <span>{item.title}</span>
               </Link>
             </SidebarMenuButton>
@@ -77,17 +75,32 @@ function ActiveNav({ portal }: { portal: PortalConfig }) {
 
 export function AppSidebar({ portal }: { portal: PortalConfig }) {
   const user = CURRENT_USERS[portal.key]
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const dismissedByPointer = useRef(false)
   return (
-    <Sidebar collapsible="icon" variant="inset">
+    <Sidebar
+      collapsible="icon"
+      variant="inset"
+      // Collapsed to icons; opens over the page on hover or keyboard focus and
+      // stays open while the user menu is showing.
+      peek={hovered || focused || menuOpen}
+      className="z-40"
+      onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={(e) => setFocused(e.target.matches(":focus-visible"))}
+      onBlur={() => setFocused(false)}
+    >
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild className="group-data-[collapsible=icon]:justify-center">
+            <SidebarMenuButton size="lg" asChild>
               <Link href="/">
-                <div className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-xl bg-white/95 p-1 shadow-xs group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:p-1">
+                <div className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-xl bg-white/95 p-1 shadow-xs">
                   <BrandLogo variant="mark" className="h-8 w-8 object-contain" priority />
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0">
                   <span className="truncate font-semibold text-sidebar-foreground">{ORGANISATION.name}</span>
                   <span className="truncate text-xs text-sidebar-foreground/70">{portal.name}</span>
                 </div>
@@ -104,20 +117,32 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
-                <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent">
+                <SidebarMenuButton size="lg" className="pr-2 pl-1 data-[state=open]:bg-sidebar-accent">
                   <Avatar className="size-8 rounded-lg">
                     <AvatarFallback className="rounded-lg bg-white/15 text-white">{initials(user.name)}</AvatarFallback>
                   </Avatar>
-                  <div className="grid flex-1 text-left text-sm leading-tight">
+                  <div className="grid min-w-0 flex-1 text-left text-sm leading-tight transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0">
                     <span className="truncate font-medium text-sidebar-foreground">{user.name}</span>
                     <span className="truncate text-xs text-sidebar-foreground/70">{user.subtitle}</span>
                   </div>
-                  <ChevronsUpDown className="ml-auto size-4" />
+                  <ChevronsUpDown className="ml-auto transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0" />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-56">
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                className="w-56"
+                onPointerDownOutside={() => {
+                  dismissedByPointer.current = true
+                }}
+                onCloseAutoFocus={(e) => {
+                  // Returning focus after a click elsewhere would hold the sidebar open.
+                  if (dismissedByPointer.current) e.preventDefault()
+                  dismissedByPointer.current = false
+                }}
+              >
                 <DropdownMenuLabel className="font-normal">
                   <p className="truncate text-sm font-medium">{user.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{user.subtitle}</p>
@@ -140,7 +165,6 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <SidebarRail />
     </Sidebar>
   )
 }

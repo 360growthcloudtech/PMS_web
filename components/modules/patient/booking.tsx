@@ -56,7 +56,11 @@ export function BookingFlow() {
 
   const freeSlots = (docId: string, day: string) =>
     SLOT_TIMES.filter(
-      (t) => (day !== TODAY || t > NOW_TIME) && !findConflicts({ date: day, start: t, end: addMinutes(t, proc.duration), roomId: "", doctorId: docId }).doctor
+      (t) => {
+        if (day === TODAY && t <= NOW_TIME) return false
+        const conflicts = findConflicts({ branchId, date: day, start: t, end: addMinutes(t, proc.duration), roomId: "", doctorId: docId })
+        return !conflicts.doctor && !conflicts.block
+      }
     )
   const nextAvailable = (docId: string) => {
     for (let i = 0; i < 7; i++) {

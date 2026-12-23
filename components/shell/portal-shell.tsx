@@ -15,7 +15,7 @@ export function PortalShell({ portalKey, children }: { portalKey: PortalKey; chi
   return (
     <BranchProvider initialBranch={user.branchId} allowAll={portalKey === "super-admin"}>
       <AppointmentStoreProvider>
-        <SidebarProvider>
+        <SidebarProvider defaultOpen={false}>
           <AppSidebar portal={portal} />
           <SidebarInset className="min-w-0">
             <SiteHeader portal={portal} />
