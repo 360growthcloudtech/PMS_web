@@ -1,8 +1,10 @@
 "use client"
 
+import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
-import { Bell, CircleAlert, CircleCheck, Info, Search } from "lucide-react"
+import { Bell, CircleAlert, CircleCheck, Info, MessagesSquare, Search } from "lucide-react"
+import { useAppointments } from "@/components/appointment-store"
 import { useBranch } from "@/components/branch-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,8 +21,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { unreadFor, useChat } from "@/components/use-chat"
 import { usePatients } from "@/components/use-patients"
-import { inBranch, notifications } from "@/lib/data"
+import { CURRENT_USERS, inBranch, notifications } from "@/lib/data"
 import type { PortalConfig } from "@/lib/navigation"
 
 function PageTitle({ portal }: { portal: PortalConfig }) {
@@ -132,24 +135,62 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
   )
 }
 
-function Notifications() {
+/** Unread chats this user should answer, one row per patient, newest first. */
+function useUnreadChats(portal: PortalConfig) {
+  const chat = useChat()
+  const patients = usePatients()
+  const { branch } = useBranch()
+  const { appointments } = useAppointments()
+  const user = CURRENT_USERS[portal.key]
+  if (portal.key === "patient") {
+    const unread = unreadFor(chat, "patient", user.id)
+    return unread.length ? [{ id: user.id, name: "Your clinic", text: unread.at(-1)!.text, count: unread.length, href: "/patient/chat" }] : []
+  }
+  const unread = unreadFor(chat, "clinic").reverse()
+  return [...new Set(unread.map((m) => m.patientId))].flatMap((id) => {
+    const patient = patients.find((p) => p.id === id)
+    const mine = portal.key === "doctor" ? appointments.some((a) => a.patientId === id && a.doctorId === user.id) : branch === "all" || patient?.branchId === branch
+    if (!patient || !mine) return []
+    const theirs = unread.filter((m) => m.patientId === id)
+    return [{ id, name: patient.name, text: theirs[0].text, count: theirs.length, href: `${portal.base}/patients/${id}?tab=chat` }]
+  })
+}
+
+function Notifications({ portal }: { portal: PortalConfig }) {
+  const chats = useUnreadChats(portal)
+  const waiting = chats.reduce((n, c) => n + c.count, 0)
+  const [open, setOpen] = useState(false)
   const icon = { info: Info, warning: CircleAlert, success: CircleCheck }
   const tone = { info: "text-sky-600", warning: "text-amber-600", success: "text-emerald-600" }
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="Notifications" className="relative">
+        <Button variant="ghost" size="icon-sm" aria-label={waiting ? `Notifications, ${waiting} unread chat messages` : "Notifications"} className="relative">
           <Bell />
-          <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+          {waiting > 0 ? (
+            <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-semibold text-white tabular-nums">{waiting}</span>
+          ) : (
+            <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0">
         <div className="flex items-center justify-between px-4 py-3">
           <span className="text-sm font-semibold">Notifications</span>
-          <Badge variant="secondary">{notifications.length} new</Badge>
+          <Badge variant="secondary">{notifications.length + chats.length} new</Badge>
         </div>
         <Separator />
-        <div className="divide-y">
+        <div className="max-h-[70dvh] divide-y overflow-y-auto">
+          {chats.map((c) => (
+            <Link key={c.id} href={c.href} onClick={() => setOpen(false)} className="flex gap-3 bg-primary/5 px-4 py-3 outline-none hover:bg-primary/10 focus-visible:bg-primary/10">
+              <MessagesSquare className="mt-0.5 size-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-sm font-medium">Message from {c.name}</p>
+                <p className="truncate text-xs text-muted-foreground">{c.text}</p>
+              </div>
+              {c.count > 1 && <Badge>{c.count}</Badge>}
+            </Link>
+          ))}
           {notifications.map((n) => {
             const Icon = icon[n.kind]
             return (
@@ -204,7 +245,7 @@ export function SiteHeader({ portal }: { portal: PortalConfig }) {
         <LiveClock />
         <GlobalSearch portal={portal} />
         {portal.key !== "patient" && <BranchSwitcher />}
-        <Notifications />
+        <Notifications portal={portal} />
       </div>
     </header>
   )

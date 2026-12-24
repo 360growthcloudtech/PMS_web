@@ -80,6 +80,17 @@ export function saveInvoiceRecord(i: (typeof invoices)[number]) {
   if (at >= 0) invoices[at] = i
   else invoices.push(i)
 }
+/** Use `sellPackage` from components/use-clinic-records. */
+export const addPackageRecord = (p: (typeof packages)[number]) => void packages.push(p)
+/** Use `saveDietChart` from components/use-clinic-records. Newest first; returns a function that takes it out again. */
+export function addDietChartRecord(d: (typeof dietCharts)[number]) {
+  dietCharts.unshift(d)
+  return () => {
+    const at = dietCharts.indexOf(d)
+    if (at >= 0) dietCharts.splice(at, 1)
+  }
+}
+export const doctorOptions = (branchId: string) => staff.filter((s) => s.role === "doctor" && s.branchId === branchId).map((d) => ({ value: d.id, label: d.name }))
 export const getStaff = (id?: string) => (id ? staffMap.get(id) : undefined)
 export const getProcedure = (id: string) => procedureMap.get(id)
 export const getBranch = (id: string) => branchMap.get(id)

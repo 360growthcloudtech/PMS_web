@@ -4,17 +4,15 @@ import { useState } from "react"
 import { CalendarCheck, CalendarPlus, Coffee, CupSoda, FileText, Gift, Hourglass, ImageIcon, MessageCircle, Minus, Moon, MoveHorizontal, PenLine, Pill, Plus, Receipt, RotateCcw, Salad, Sun, Sunrise, Utensils } from "lucide-react"
 import { toast } from "sonner"
 import { ClinicalPhotoTile, photoBackground } from "@/components/clinical-photo"
-import { SignaturePad } from "@/components/signature-pad"
+import { ConsentButtons, ConsentDialog, howSigned, ViewConsentDialog, witnessName } from "@/components/modules/shared/consent-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Progress } from "@/components/ui/progress"
-import { signConsent } from "@/components/use-clinic-records"
 import { addDays, procedureName, staffName, TODAY } from "@/lib/data"
 import { dayDiff } from "@/lib/data/seed"
 import { formatDate, formatDateShort, formatINR, formatTime } from "@/lib/format"
 import { tierFor } from "@/lib/loyalty"
-import type { Appointment, ClinicalPhoto, Consent, DietChart, Invoice, LoyaltyTxn, PatientPackage, Prescription, VisitRecord } from "@/lib/types"
+import type { Appointment, ClinicalPhoto, Consent, DietChart, Invoice, LoyaltyTxn, Patient, PatientPackage, Prescription, VisitRecord } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // ---------------------------------------------------------------------------
@@ -357,92 +355,20 @@ export function FilesTab({ photos, records, onAdd }: { photos: ClinicalPhoto[]; 
 // Consents
 // ---------------------------------------------------------------------------
 
-function ConsentText() {
-  return (
-    <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-      <p>
-        I confirm that the nature, purpose, expected results, risks (including redness, swelling, bruising, infection and pigmentation
-        changes) and alternatives of the above procedure have been explained to me in a language I understand.
-      </p>
-      <p>I consent to clinical photographs being taken for my medical record. These will not be shared without my permission.</p>
-      <p>I understand my data is processed in line with the Digital Personal Data Protection Act, 2023.</p>
-    </div>
+export function ConsentsTab({ patient, consents, upcoming }: { patient: Patient; consents: Consent[]; upcoming: Appointment[] }) {
+  const form = { patient, consents, upcoming }
+  const add = (
+    <ConsentDialog {...form}>
+      <Button size="sm" className="text-[13px]!">
+        <Plus /> New consent
+      </Button>
+    </ConsentDialog>
   )
-}
-
-export function SignConsentDialog({ consent }: { consent: Consent }) {
-  const [signed, setSigned] = useState(false)
-  const [open, setOpen] = useState(false)
-  const procedure = procedureName(consent.procedureId)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          <PenLine /> Sign on tablet
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Informed consent — {procedure}</DialogTitle>
-          <DialogDescription>Hand the tablet to the patient. The signed copy is stored against this procedure.</DialogDescription>
-        </DialogHeader>
-        <ConsentText />
-        <SignaturePad onChange={setSigned} />
-        <DialogFooter>
-          <Button
-            disabled={!signed}
-            onClick={() => {
-              setOpen(false)
-              signConsent(consent.id)
-              toast.success("Consent signed", { description: `Saved against ${procedure} with timestamp & device ID` })
-            }}
-          >
-            Save signed consent
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const witness = (c: Consent) => (c.witness === "—" ? "Not recorded" : c.witness)
-
-function ViewConsentDialog({ consent: c }: { consent: Consent }) {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button size="sm" variant="ghost" className="text-[13px]!" aria-label={`View consent for ${procedureName(c.procedureId)}`}>
-          <FileText /> View
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Informed consent — {procedureName(c.procedureId)}</DialogTitle>
-          <DialogDescription>What the patient agreed to.</DialogDescription>
-        </DialogHeader>
-        <ConsentText />
-        <dl className="grid grid-cols-3 gap-3 text-[13px]">
-          {[
-            ["Signed on", formatDate(c.date)],
-            ["Signed by", c.signedVia],
-            ["Witness", witness(c)],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-xs text-muted-foreground">{k}</dt>
-              <dd className="font-medium">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function ConsentsTab({ consents, upcoming, phone }: { consents: Consent[]; upcoming: Appointment[]; phone: string }) {
   if (!consents.length)
     return (
       <Empty icon={PenLine} title="No consents yet">
-        <p>A consent form appears here when a procedure is booked.</p>
+        <p>The patient can confirm by OTP here, or sign on paper and you add a photo of it.</p>
+        {add}
       </Empty>
     )
   const pending = consents.filter((c) => c.status === "Pending")
@@ -455,6 +381,7 @@ export function ConsentsTab({ consents, upcoming, phone }: { consents: Consent[]
           { label: "Signed", value: signed.length },
           { label: "Last signed", value: signed.length ? formatDate(signed[0].date) : "–" },
         ]}
+        action={add}
       />
       {pending.map((c) => {
         const visit = upcoming.find((a) => a.procedureId === c.procedureId)
@@ -465,12 +392,12 @@ export function ConsentsTab({ consents, upcoming, phone }: { consents: Consent[]
             </span>
             <div className="min-w-48 flex-1">
               <h3 className="text-sm font-semibold">{procedureName(c.procedureId)}</h3>
-              <p className="text-[13px]">{visit ? `Needs a signature before ${visit.date === TODAY ? "today" : formatDate(visit.date)}, ${formatTime(visit.start)} with ${staffName(visit.doctorId)}` : "Not signed yet"}</p>
+              <p className="text-[13px]">{visit ? `Needs consent before ${visit.date === TODAY ? "today" : formatDate(visit.date)}, ${formatTime(visit.start)} with ${staffName(visit.doctorId)}` : "Not signed yet"}</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => toast.success("Consent link sent", { description: `WhatsApp to ${phone}` })}>
+            <Button size="sm" variant="ghost" onClick={() => toast.success("Consent link sent", { description: `WhatsApp to ${patient.phone}` })}>
               <MessageCircle /> Send link
             </Button>
-            <SignConsentDialog consent={c} />
+            <ConsentButtons {...form} procedureId={c.procedureId} />
           </section>
         )
       })}
@@ -481,10 +408,10 @@ export function ConsentsTab({ consents, upcoming, phone }: { consents: Consent[]
               <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px]">
                 <span className="min-w-44 flex-2 font-semibold">{procedureName(c.procedureId)}</span>
                 <span className="w-24 tabular-nums">{formatDate(c.date)}</span>
-                <span className="w-24">{c.signedVia}</span>
-                <span className="min-w-36 flex-1 text-muted-foreground">Witness: {witness(c)}</span>
+                <span className="w-30">{howSigned(c)}</span>
+                <span className="min-w-36 flex-1 text-muted-foreground">Witness: {witnessName(c)}</span>
                 <StatusBadge status={c.status} />
-                <ViewConsentDialog consent={c} />
+                <ViewConsentDialog consent={c} patient={patient} />
               </li>
             ))}
           </ul>
@@ -500,11 +427,17 @@ export function ConsentsTab({ consents, upcoming, phone }: { consents: Consent[]
 
 const EXPIRY_WARNING_DAYS = 30
 
-export function PackagesTab({ packages, upcoming, onBook }: { packages: PatientPackage[]; upcoming: Appointment[]; onBook: (procedureId: string) => void }) {
+export function PackagesTab({ packages, upcoming, onBook, onAdd }: { packages: PatientPackage[]; upcoming: Appointment[]; onBook: (procedureId: string) => void; onAdd: () => void }) {
+  const add = (
+    <Button size="sm" className="text-[13px]!" onClick={onAdd}>
+      <Plus /> Add package
+    </Button>
+  )
   if (!packages.length)
     return (
       <Empty icon={Gift} title="No packages bought">
-        <p>Packages sold to this patient show their sessions and validity here.</p>
+        <p>Sell sessions together; each visit then uses one.</p>
+        {add}
       </Empty>
     )
   const rows = packages
@@ -525,6 +458,7 @@ export function PackagesTab({ packages, upcoming, onBook }: { packages: PatientP
           { label: "Value left", value: formatINR(Math.round(active.reduce((s, r) => s + (r.left * r.p.amount) / r.p.totalSessions, 0))) },
           { label: "First to expire", value: first ? formatDate(first.p.validTill) : "–", tone: first && first.daysLeft <= EXPIRY_WARNING_DAYS ? "warn" : undefined },
         ]}
+        action={add}
       />
       <div className="grid gap-3 md:grid-cols-2">
         {rows.map(({ p, left, daysLeft, state }) => {
@@ -696,21 +630,29 @@ export function LoyaltyTab({ points, ledger, bills, onOpenBill, onUse }: { point
 
 const mealIcon = (hour: number) => (hour < 9 ? Sunrise : hour < 11 ? Coffee : hour < 13 ? CupSoda : hour < 16 ? Sun : hour < 19 ? Utensils : Moon)
 
-export function DietTab({ charts, phone, canIssue }: { charts: DietChart[]; phone: string; canIssue: boolean }) {
-  const send = () => toast.success("Diet chart sent on WhatsApp", { description: phone })
+export function DietTab({ charts, phone, onAdd, onRepeat }: { charts: DietChart[]; phone: string; onAdd: () => void; onRepeat: (chart: DietChart) => void }) {
+  const add = (
+    <Button size="sm" className="text-[13px]!" onClick={onAdd}>
+      <Plus /> New diet chart
+    </Button>
+  )
   if (!charts.length)
     return (
       <Empty icon={Salad} title="No diet chart yet">
-        {canIssue ? (
-          <Button size="sm" className="text-[13px]!" onClick={send}>
-            <Salad /> Issue diet chart
-          </Button>
-        ) : (
-          <p>Doctors issue diet charts from their own portal.</p>
-        )}
+        {add}
       </Empty>
     )
-  return charts.map((d) => (
+  return (
+    <>
+      <StatStrip
+        stats={[
+          { label: "Current plan", value: charts[0].title },
+          { label: "Goal", value: charts[0].goal },
+          { label: "Given on", value: formatDate(charts[0].date) },
+        ]}
+        action={add}
+      />
+      {charts.map((d) => (
     <article key={d.id} className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <header className="flex flex-wrap items-center gap-3 border-b px-3 py-2.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
@@ -726,7 +668,10 @@ export function DietTab({ charts, phone, canIssue }: { charts: DietChart[]; phon
           <span className="block text-xs text-muted-foreground">Goal</span>
           <b className="font-semibold">{d.goal}</b>
         </p>
-        <Button size="sm" variant="outline" className="text-[13px]!" onClick={send}>
+        <Button size="sm" variant="outline" className="text-[13px]!" title="Start a new chart with these meals" onClick={() => onRepeat(d)}>
+          <RotateCcw /> Repeat
+        </Button>
+        <Button size="sm" variant="outline" className="text-[13px]!" onClick={() => toast.success("Diet chart sent on WhatsApp", { description: phone })}>
           <MessageCircle /> Send on WhatsApp
         </Button>
       </header>
@@ -753,5 +698,7 @@ export function DietTab({ charts, phone, canIssue }: { charts: DietChart[]; phon
         })}
       </ol>
     </article>
-  ))
+      ))}
+    </>
+  )
 }

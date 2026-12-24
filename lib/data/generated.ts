@@ -19,6 +19,7 @@ import type {
   PaymentMode,
   Prescription,
 } from "@/lib/types"
+import { DIET_GOALS, DIET_TITLES, STANDARD_MEALS } from "@/lib/diet"
 import { branches, procedures, rooms, staff, templates } from "./master"
 import { addDays, addMinutes, createRng, pad, TODAY, toMinutes } from "./seed"
 
@@ -424,16 +425,9 @@ export const dietCharts: DietChart[] = patients
     patientId: p.id,
     doctorId: i === 0 ? "ST-001" : rng.pick(staff.filter((s) => s.role === "doctor" && s.branchId === p.branchId)).id,
     date: i === 0 ? "2026-09-28" : addDays(TODAY, -rng.int(2, 60)),
-    title: rng.pick(["Clear Skin Diet Plan", "Hair Growth Nutrition Plan", "Anti-inflammatory Diet", "Glow Diet – 4 Weeks"]),
-    goal: rng.pick(["Reduce acne flare-ups", "Support hair regrowth", "Improve skin texture", "Reduce inflammation"]),
-    meals: [
-      { time: "07:30 · Early morning", items: "Warm water with lemon, 5 soaked almonds, 2 walnuts" },
-      { time: "09:00 · Breakfast", items: "Vegetable poha or moong dal chilla, 1 bowl curd, seasonal fruit" },
-      { time: "11:30 · Mid-morning", items: "Coconut water or amla juice, handful of pumpkin seeds" },
-      { time: "13:30 · Lunch", items: "2 multigrain rotis, dal, green sabzi, salad, buttermilk" },
-      { time: "17:00 · Evening", items: "Green tea, roasted chana or sprouts chaat" },
-      { time: "20:00 · Dinner", items: "Grilled paneer/fish, quinoa or brown rice, sautéed vegetables" },
-    ],
+    title: rng.pick(DIET_TITLES),
+    goal: rng.pick(DIET_GOALS),
+    meals: STANDARD_MEALS,
   }))
 
 // ---------------------------------------------------------------------------

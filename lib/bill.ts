@@ -7,7 +7,7 @@ export const RETAIL_PRODUCTS = [
   { id: "RT-4", name: "Biotin Supplements (60 tabs)", price: 700 },
 ]
 
-const GST_PCT = 18
+export const GST_PCT = 18
 
 export interface BillLine {
   /** Procedure or product id; a bill has at most one line for each. */

@@ -24,6 +24,7 @@ import {
   procedureName,
   TODAY,
 } from "@/lib/data"
+import { useClinicRecords, withSavedConsents } from "@/components/use-clinic-records"
 import { formatDate, formatINR, formatTime, initials } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Appointment } from "@/lib/types"
@@ -42,7 +43,7 @@ export function DoctorToday() {
   const current = today.find((a) => a.status === "In Session")
   const nextUp = today.filter((a) => ["Waiting", "Arrived", "Confirmed", "Booked"].includes(a.status) && a.start >= NOW_TIME)[0]
   const revenue = invoices.filter((i) => i.doctorId === DOCTOR_ID && i.date === TODAY).reduce((s, i) => s + i.paid, 0)
-  const pendingConsents = consents.filter(
+  const pendingConsents = withSavedConsents(consents, useClinicRecords().consents).filter(
     (c) => c.status === "Pending" && today.some((a) => a.patientId === c.patientId && a.procedureId === c.procedureId)
   )
   const sel = selected ? appointments.find((a) => a.id === selected.id) ?? null : null

@@ -1,11 +1,13 @@
 "use client"
 
 // Reusable AG Grid cell renderers and value formatters.
-import type { ICellRendererParams, ValueFormatterParams } from "ag-grid-community"
+import type { GridOptions, ICellRendererParams, ValueFormatterParams } from "ag-grid-community"
+import { PatientAvatar } from "@/components/patient-avatar"
 import { StatusBadge } from "@/components/status-badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { getPatient } from "@/lib/data"
 import { formatDate, formatINR, formatTime, initials } from "@/lib/format"
+import type { Patient } from "@/lib/types"
 
 export const inrFormatter = (p: ValueFormatterParams) => (p.value == null ? "" : formatINR(p.value))
 export const dateFormatter = (p: ValueFormatterParams) => (p.value ? formatDate(p.value) : "")
@@ -13,6 +15,26 @@ export const timeFormatter = (p: ValueFormatterParams) => (p.value ? formatTime(
 
 export function StatusCell(p: ICellRendererParams) {
   return p.value ? <StatusBadge status={String(p.value)} /> : null
+}
+
+/** For lists of patients: rows tall enough for the picture in `PatientCell`. */
+export const PATIENT_GRID: GridOptions<Patient> = {
+  rowHeight: 60,
+  // Headers only sort; the page has its own search and filters.
+  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 110, cellStyle: { lineHeight: "58px" } },
+}
+
+export function PatientCell({ data }: ICellRendererParams<Patient>) {
+  if (!data) return null
+  return (
+    <div className="flex h-full items-center gap-3">
+      <PatientAvatar patient={data} />
+      <div className="min-w-0 leading-tight">
+        <div className="truncate font-medium">{data.name}</div>
+        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{data.uhid}</div>
+      </div>
+    </div>
+  )
 }
 
 export function PersonCell({ value, data }: ICellRendererParams & { data?: { uhid?: string; subtitle?: string } }) {

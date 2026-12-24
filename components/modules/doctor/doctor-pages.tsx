@@ -9,7 +9,7 @@ import { useAppointments } from "@/components/appointment-store"
 import { AppointmentSheet } from "@/components/appointment-sheet"
 import { DonutChart, SimpleBarChart } from "@/components/charts"
 import { DataGrid } from "@/components/data-grid"
-import { dateFormatter, inrFormatter, PatientIdCell, PersonCell, ProgressCell, TagsCell } from "@/components/grid-cells"
+import { dateFormatter, inrFormatter, PATIENT_GRID, PatientCell, PatientIdCell, ProgressCell, TagsCell } from "@/components/grid-cells"
 import { LiveBoard } from "@/components/live-board"
 import { DoctorProfileCard } from "@/components/modules/admin/staff"
 import { PageHeader, StatCard } from "@/components/page-header"
@@ -91,7 +91,7 @@ export function DoctorPatients() {
   }, [])
   const cols = useMemo<ColDef<Patient>[]>(
     () => [
-      { field: "name", headerName: "Patient", cellRenderer: PersonCell, minWidth: 220, pinned: "left" },
+      { field: "name", headerName: "Patient", cellRenderer: PatientCell, minWidth: 240, pinned: "left" },
       { field: "gender", maxWidth: 110 },
       { field: "age", maxWidth: 90 },
       { field: "phone", minWidth: 150 },
@@ -105,7 +105,7 @@ export function DoctorPatients() {
   return (
     <>
       <PageHeader title="My patients" description="Everyone you have seen or are scheduled to see. Open a chart to add notes, prescriptions, photos and consents." />
-      <DataGrid rowData={rows} columnDefs={cols} height={620} searchPlaceholder="Search your patients…" onRowClicked={(p) => router.push(`/doctor/patients/${p.id}`)} />
+      <DataGrid rowData={rows} columnDefs={cols} height={620} gridOptions={PATIENT_GRID} searchPlaceholder="Search your patients…" onRowClicked={(p) => router.push(`/doctor/patients/${p.id}`)} />
     </>
   )
 }

@@ -254,8 +254,14 @@ function NewInvoice({ branchId }: { branchId: string }) {
               <Input id="discount" type="number" min={0} max={50} value={discountPct} onChange={(e) => setDiscountPct(Math.min(50, Math.max(0, Number(e.target.value))))} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="redeem">Redeem points</Label>
+              <Label htmlFor="redeem">Use points</Label>
               <Input id="redeem" type="number" min={0} max={maxRedeem} value={redeem} onChange={(e) => setRedeem(Math.max(0, Number(e.target.value)))} />
+              <p className="flex justify-between gap-2 text-xs text-muted-foreground">
+                {patient.loyaltyPoints} available
+                <button type="button" className="rounded text-xs! font-medium! text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" disabled={!maxRedeem} onClick={() => setRedeem(maxRedeem)}>
+                  Use all
+                </button>
+              </p>
             </div>
           </div>
           <div className="space-y-1.5">

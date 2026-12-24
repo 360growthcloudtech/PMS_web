@@ -1,0 +1,175 @@
+import type { Consent, Procedure } from "@/lib/types"
+
+// Sample wording for the demo. A doctor and a lawyer must approve it before real use.
+
+export type FormLanguage = NonNullable<Consent["details"]>["language"]
+type Text = Record<FormLanguage, string>
+type Lines = Record<FormLanguage, string[]>
+
+export const FORM_LANGUAGES: { value: FormLanguage; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "hi", label: "हिन्दी" },
+]
+
+interface Kind {
+  about: Text
+  risks: Lines
+  care: Lines
+}
+
+const KINDS = {
+  injection: {
+    about: {
+      en: "Small amounts of a product are injected into the skin or scalp with a fine needle.",
+      hi: "एक महीन सुई से त्वचा या सिर की त्वचा में थोड़ी मात्रा में दवा डाली जाती है।",
+    },
+    risks: {
+      en: ["Pain, redness, swelling or bruising for a few days", "Infection or allergic reaction", "Uneven result, or a need for more sessions", "Rarely, a blocked blood vessel or nerve weakness that needs urgent care"],
+      hi: ["कुछ दिन दर्द, लाली, सूजन या नील", "संक्रमण या एलर्जी", "असमान नतीजा, या और सत्रों की ज़रूरत", "बहुत कम मामलों में रक्त नली का रुकना या नस की कमज़ोरी, जिसमें तुरंत इलाज चाहिए"],
+    },
+    care: {
+      en: ["Do not rub or massage the area for 24 hours", "Avoid heavy exercise, alcohol and steam for 24 hours"],
+      hi: ["24 घंटे तक उस जगह को न रगड़ें, न मालिश करें", "24 घंटे तक भारी कसरत, शराब और भाप से बचें"],
+    },
+  },
+  surgery: {
+    about: {
+      en: "This is a minor surgical procedure done under local anaesthesia.",
+      hi: "यह एक छोटी सर्जरी है, जो उस जगह को सुन्न करके की जाती है।",
+    },
+    risks: {
+      en: ["Pain, swelling, bleeding or numbness", "Infection, scarring or slow healing", "Reaction to the anaesthetic", "Uneven result, or a need for a second procedure"],
+      hi: ["दर्द, सूजन, खून आना या सुन्नपन", "संक्रमण, निशान या देर से भरना", "सुन्न करने वाली दवा से रिएक्शन", "असमान नतीजा, या दोबारा प्रक्रिया की ज़रूरत"],
+    },
+    care: {
+      en: ["Take the medicines exactly as prescribed", "Keep the area clean and come for every follow-up"],
+      hi: ["दवाइयाँ ठीक वैसे ही लें जैसे लिखी गई हैं", "उस जगह को साफ़ रखें और हर फ़ॉलो-अप पर आएँ"],
+    },
+  },
+  skin: {
+    about: {
+      en: "The top layer of the skin is treated so that fresher skin can replace it.",
+      hi: "त्वचा की ऊपरी परत का इलाज किया जाता है, ताकि उसकी जगह नई त्वचा आ सके।",
+    },
+    risks: {
+      en: ["Redness, stinging, dryness or peeling for a few days", "Darker or lighter patches", "Infection, a flare of acne or cold sores", "Rarely, scarring"],
+      hi: ["कुछ दिन लाली, जलन, रूखापन या त्वचा का छिलना", "त्वचा पर गहरे या हल्के धब्बे", "संक्रमण, मुँहासे या होंठों के छाले बढ़ना", "बहुत कम मामलों में निशान"],
+    },
+    care: {
+      en: ["Use sunscreen and stay out of direct sun", "Do not pick or scrub the skin while it heals"],
+      hi: ["सनस्क्रीन लगाएँ और सीधी धूप से बचें", "ठीक होने तक त्वचा को न नोचें, न रगड़ें"],
+    },
+  },
+  laser: {
+    about: {
+      en: "Laser light is used on the skin. Several sessions are usually needed.",
+      hi: "त्वचा पर लेज़र की रोशनी का इस्तेमाल होता है। आम तौर पर कई सत्र लगते हैं।",
+    },
+    risks: {
+      en: ["Redness, warmth or swelling for a few hours or days", "Burns or blisters", "Darker or lighter patches", "Eye injury if the safety glasses are removed"],
+      hi: ["कुछ घंटे या दिन लाली, गरमी या सूजन", "जलना या छाले", "त्वचा पर गहरे या हल्के धब्बे", "सुरक्षा चश्मा हटाने पर आँख को नुकसान"],
+    },
+    care: {
+      en: ["Use sunscreen and avoid the sun for two weeks", "Do not wax or bleach the area between sessions"],
+      hi: ["सनस्क्रीन लगाएँ और दो हफ़्ते धूप से बचें", "सत्रों के बीच उस जगह वैक्स या ब्लीच न करें"],
+    },
+  },
+  drip: {
+    about: {
+      en: "A liquid medicine is given slowly into a vein through a drip.",
+      hi: "ड्रिप से नस में धीरे-धीरे तरल दवा दी जाती है।",
+    },
+    risks: {
+      en: ["Pain, swelling or bruising where the needle goes in", "Nausea, headache or dizziness", "Infection of the vein", "Rarely, a severe allergic reaction"],
+      hi: ["सुई की जगह दर्द, सूजन या नील", "जी मिचलाना, सिरदर्द या चक्कर", "नस में संक्रमण", "बहुत कम मामलों में गंभीर एलर्जी"],
+    },
+    care: {
+      en: ["Tell the staff at once if you feel unwell during the drip", "Drink enough water for the rest of the day"],
+      hi: ["ड्रिप के दौरान तबीयत बिगड़े तो तुरंत स्टाफ़ को बताएँ", "बाकी दिन पर्याप्त पानी पिएँ"],
+    },
+  },
+} satisfies Record<string, Kind>
+
+const BY_PROCEDURE: Record<string, keyof typeof KINDS> = {
+  "PR-05": "surgery",
+  "PR-09": "skin",
+  "PR-10": "surgery",
+  "PR-16": "drip",
+}
+const BY_CATEGORY: Record<Procedure["category"], keyof typeof KINDS> = {
+  Hair: "injection",
+  Aesthetic: "injection",
+  Skin: "skin",
+  Laser: "laser",
+  Wellness: "drip",
+}
+
+export const formFor = (p: Procedure): Kind => KINDS[BY_PROCEDURE[p.id] ?? BY_CATEGORY[p.category]]
+
+export const needsConsent = (p: Procedure) => p.active && p.roomType !== "Consultation"
+
+export const DECLARATION: Lines = {
+  en: [
+    "The procedure, its expected result, its risks and the other options were explained to me in a language I understand.",
+    "I know that results differ from person to person and are not guaranteed.",
+    "I have told the clinic about my allergies, illnesses, medicines and any pregnancy.",
+    "I agree to this procedure of my own free will, and I can change my mind at any time before it starts.",
+  ],
+  hi: [
+    "प्रक्रिया, उसका संभावित नतीजा, जोखिम और दूसरे विकल्प मुझे मेरी समझ की भाषा में बताए गए हैं।",
+    "मैं जानता/जानती हूँ कि नतीजा हर व्यक्ति में अलग होता है और उसकी गारंटी नहीं है।",
+    "मैंने अपनी एलर्जी, बीमारियों, दवाइयों और गर्भावस्था की जानकारी क्लिनिक को दे दी है।",
+    "मैं अपनी मर्ज़ी से इस प्रक्रिया के लिए सहमति देता/देती हूँ, और शुरू होने से पहले कभी भी मना कर सकता/सकती हूँ।",
+  ],
+}
+
+export const FORM_TEXT = {
+  en: {
+    title: "Consent form",
+    about: "What will be done",
+    risks: "Possible risks",
+    care: "After the procedure",
+    declaration: "I confirm that",
+    agree: "I have read this form, or had it read to me, and I agree",
+    photosRecord: "Photos may be taken for my medical record",
+    photosShare: "The clinic may show my photos to others, for example in advertising",
+    optional: "Your choice. Saying no does not affect the treatment.",
+    patient: "Patient",
+    procedure: "Procedure",
+    doctor: "Doctor",
+    signature: "Signature",
+    confirmation: "Confirmation",
+    otp: "Confirmed by OTP",
+    signer: "Name of the person giving consent",
+    relation: "Relation to patient",
+    witness: "Witness name and signature",
+    date: "Date",
+    yes: "Yes",
+    no: "No",
+    data: "My data is used only for my care and as the Digital Personal Data Protection Act, 2023 allows.",
+  },
+  hi: {
+    title: "सहमति पत्र",
+    about: "क्या किया जाएगा",
+    risks: "संभावित जोखिम",
+    care: "प्रक्रिया के बाद",
+    declaration: "मैं पुष्टि करता/करती हूँ कि",
+    agree: "मैंने यह फ़ॉर्म पढ़ लिया है या मुझे पढ़कर सुनाया गया है, और मैं सहमत हूँ",
+    photosRecord: "मेरे मेडिकल रिकॉर्ड के लिए फ़ोटो ली जा सकती हैं",
+    photosShare: "क्लिनिक मेरी फ़ोटो दूसरों को दिखा सकता है, जैसे विज्ञापन में",
+    optional: "यह आपकी मर्ज़ी है। मना करने से इलाज पर कोई असर नहीं पड़ेगा।",
+    patient: "मरीज़",
+    procedure: "प्रक्रिया",
+    doctor: "डॉक्टर",
+    signature: "हस्ताक्षर",
+    confirmation: "पुष्टि",
+    otp: "OTP से पुष्टि की गई",
+    signer: "सहमति देने वाले का नाम",
+    relation: "मरीज़ से रिश्ता",
+    witness: "गवाह का नाम और हस्ताक्षर",
+    date: "तारीख",
+    yes: "हाँ",
+    no: "नहीं",
+    data: "मेरी जानकारी सिर्फ़ मेरे इलाज के लिए और डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अनुसार इस्तेमाल होगी।",
+  },
+} satisfies Record<FormLanguage, Record<string, string>>

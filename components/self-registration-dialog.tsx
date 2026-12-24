@@ -1,13 +1,13 @@
 "use client"
 
 import { useState } from "react"
-import { createPortal } from "react-dom"
 import { Select } from "@mantine/core"
 import { Link2, Printer } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
 import { BrandLogo } from "@/components/brand-logo"
+import { PrintSheet } from "@/components/print-sheet"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -15,21 +15,12 @@ import type { Branch } from "@/lib/types"
 
 const linkFor = (b: Branch) => `https://skinfinityderma.in/register?b=${encodeURIComponent(b.code)}`
 
-// Only the poster goes on paper. It is well short of the sheet because Safari keeps
-// extra room for its own header and footer, and must still end up on one page.
-const PRINT_CSS = `@media print {
-  @page { size: A4 portrait; margin: 14mm; }
-  html, body { height: auto !important; min-height: 0 !important; background: #fff !important; }
-  body > :not([data-print-poster]) { display: none !important; }
-}`
-
 /** Front-desk sheet with the branch's code. Never shown on screen. */
 function QrPoster({ branch }: { branch: Branch }) {
   const link = linkFor(branch)
-  return createPortal(
-    <div data-print-poster aria-hidden className="hidden text-center text-black print:block">
-      <style>{PRINT_CSS}</style>
-      <div className="flex h-[210mm] break-inside-avoid flex-col items-center justify-between rounded-[8mm] border-2 border-black/70 px-[12mm] py-[10mm]">
+  return (
+    <PrintSheet>
+      <div className="flex h-[210mm] break-inside-avoid flex-col items-center justify-between rounded-[8mm] border-2 border-black/70 px-[12mm] py-[10mm] text-center">
         {/* Loaded up front: a lazy image would still be missing when the print starts. */}
         <BrandLogo priority className="h-[22mm]" />
         <div>
@@ -48,8 +39,7 @@ function QrPoster({ branch }: { branch: Branch }) {
           <p>{branch.phone}</p>
         </div>
       </div>
-    </div>,
-    document.body
+    </PrintSheet>
   )
 }
 

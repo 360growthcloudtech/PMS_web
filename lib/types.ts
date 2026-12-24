@@ -314,6 +314,20 @@ export interface Consent {
   status: "Signed" | "Pending"
   signedVia: "Tablet" | "Online Link" | "Paper Upload"
   witness: string
+  /** Missing on older records, which only say that a consent was signed. */
+  details?: {
+    language: "en" | "hi"
+    time?: string
+    doctorId?: string
+    /** Relation is set when someone signed for the patient. */
+    signedBy: { name: string; relation?: string }
+    photosRecord: boolean
+    photosShare: boolean
+    /** Number whose OTP confirmed a digital consent. */
+    otpPhone?: string
+    /** Photos or PDFs of the form, when signed on paper. */
+    pages: { name: string; url: string; image: boolean }[]
+  }
 }
 
 export interface ClinicalPhoto {

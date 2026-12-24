@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { NumberInput, Select } from "@mantine/core"
-import { Banknote, CreditCard, KeyRound, Package, Receipt, ShieldCheck, Smartphone, Trash2 } from "lucide-react"
+import { Banknote, CreditCard, Gift, KeyRound, Package, Receipt, ShieldCheck, Smartphone, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -12,10 +12,10 @@ import { collectPayment, createInvoice } from "@/components/use-clinic-records"
 import { billTotals, procedureLine, RETAIL_PRODUCTS, type BillLine } from "@/lib/bill"
 import { branchName, getProcedure, getStaff, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
+import { DEMO_OTP } from "@/lib/otp"
 import type { Appointment, CardNetwork, Invoice, Patient, PatientPackage, PaymentMode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-const DEMO_OTP = "4829"
 const CARDS: CardNetwork[] = ["Visa Domestic", "Mastercard Domestic", "RuPay", "Visa International", "Mastercard International", "Amex (International)"]
 const MODES = [
   { mode: "UPI", icon: Smartphone },
@@ -212,10 +212,41 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
           </div>
 
           <div className="space-y-4 border-t bg-muted/40 p-5 md:border-t-0 md:border-l">
-            <div className="grid grid-cols-2 gap-3">
-              <NumberInput size="xs" label="Discount %" min={0} max={50} clampBehavior="strict" allowDecimal={false} value={discountPct} onChange={(v) => setDiscountPct(Number(v) || 0)} />
-              <NumberInput size="xs" label={`Use points (${bill.maxRedeem} max)`} min={0} max={bill.maxRedeem} clampBehavior="strict" allowDecimal={false} value={bill.loyaltyRedeemed} onChange={(v) => setRedeem(Number(v) || 0)} />
-            </div>
+            <NumberInput size="xs" label="Discount %" min={0} max={50} clampBehavior="strict" allowDecimal={false} value={discountPct} onChange={(v) => setDiscountPct(Number(v) || 0)} />
+            <section aria-label="Loyalty points" className="space-y-2 rounded-lg border bg-card p-3">
+              <p className="flex items-center gap-2 text-[13px]">
+                <Gift className="size-4 text-primary" />
+                <b className="font-semibold tabular-nums">{patient.loyaltyPoints.toLocaleString("en-IN")} points available</b>
+                <span className="ml-auto text-xs text-muted-foreground">1 point = ₹1</span>
+              </p>
+              {patient.loyaltyPoints > 0 && (
+                <>
+                  <div className="flex gap-2">
+                    <NumberInput size="xs" className="flex-1" aria-label="Points to use" placeholder="Points to use" min={0} max={bill.maxRedeem} clampBehavior="strict" allowDecimal={false} allowNegative={false} hideControls disabled={!bill.maxRedeem} value={bill.loyaltyRedeemed || ""} onChange={(v) => setRedeem(Number(v) || 0)} />
+                    {bill.loyaltyRedeemed > 0 && bill.loyaltyRedeemed === bill.maxRedeem ? (
+                      <Button variant="outline" size="sm" className="text-[13px]!" onClick={() => setRedeem(0)}>
+                        Clear
+                      </Button>
+                    ) : (
+                      <Button variant="outline" size="sm" className="text-[13px]!" disabled={!bill.maxRedeem} onClick={() => setRedeem(bill.maxRedeem)}>
+                        {bill.maxRedeem && bill.maxRedeem < patient.loyaltyPoints ? `Use ${bill.maxRedeem.toLocaleString("en-IN")}` : "Use all"}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                    {!lines.length
+                      ? "Add an item first, then use points."
+                      : !bill.maxRedeem
+                        ? "Nothing to pay on this bill."
+                        : bill.loyaltyRedeemed
+                          ? `${formatINR(bill.loyaltyRedeemed)} off. ${(patient.loyaltyPoints - bill.loyaltyRedeemed).toLocaleString("en-IN")} points will remain.`
+                          : bill.maxRedeem < patient.loyaltyPoints
+                            ? `This bill can take up to ${bill.maxRedeem.toLocaleString("en-IN")} points.`
+                            : "Type an amount or use them all."}
+                  </p>
+                </>
+              )}
+            </section>
             <dl className="space-y-1 text-[13px]">
               {[
                 ["Subtotal", bill.subtotal],

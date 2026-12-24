@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
+import { ChatPanel } from "@/components/chat-panel"
 import { ClinicalPhotoTile } from "@/components/clinical-photo"
 import { BookingFlow } from "@/components/modules/patient/booking"
 import { DataGrid } from "@/components/data-grid"
@@ -576,6 +577,10 @@ export function PatientFeedback() {
 // ---------------------------------------------------------------------------
 // Profile
 // ---------------------------------------------------------------------------
+export function PatientChat() {
+  return <ChatPanel patientId={PATIENT_ID} side="patient" authorId={PATIENT_ID} title="Chat with your clinic" note="Your doctor and the front desk both see this chat. In an emergency, please call." className="h-[calc(100dvh-7rem)]" />
+}
+
 export function PatientProfile() {
   const p = getPatient(PATIENT_ID)!
   return (

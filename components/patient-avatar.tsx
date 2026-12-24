@@ -1,3 +1,4 @@
+import { Crown } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import type { Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -50,13 +51,22 @@ function Portrait({ patient }: { patient: Patient }) {
   )
 }
 
+/** VIP patients (group "VIP" on their profile) get a gold ring and a tag on the picture. */
 export function PatientAvatar({ patient, className }: { patient: Patient; className?: string }) {
+  const vip = patient.tags.includes("VIP")
   return (
-    <Avatar className={cn("size-10", className)}>
-      {patient.photo && <AvatarImage src={patient.photo} alt="" />}
-      <AvatarFallback className="overflow-hidden">
-        <Portrait patient={patient} />
-      </AvatarFallback>
-    </Avatar>
+    <span className="relative inline-flex shrink-0">
+      <Avatar className={cn("size-10", vip && "ring-2 ring-amber-400", className)}>
+        {patient.photo && <AvatarImage src={patient.photo} alt="" />}
+        <AvatarFallback className="overflow-hidden">
+          <Portrait patient={patient} />
+        </AvatarFallback>
+      </Avatar>
+      {vip && (
+        <span title="VIP patient" className="absolute -top-1.5 left-1/2 flex h-3.5 -translate-x-1/2 items-center gap-0.5 rounded-full bg-amber-400 px-1.5 text-[9px] leading-none font-bold tracking-wide text-amber-950 shadow-sm ring-1 ring-card">
+          <Crown className="size-2.5" strokeWidth={2.5} aria-hidden /> VIP
+        </span>
+      )}
+    </span>
   )
 }

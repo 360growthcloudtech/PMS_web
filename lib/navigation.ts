@@ -11,6 +11,7 @@ import {
   HeartPulse,
   LayoutDashboard,
   MessageCircle,
+  MessagesSquare,
   Package,
   Pill,
   Receipt,
@@ -33,6 +34,8 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   badge?: string
+  /** Show a dot while the clinic has sent something unread. */
+  chat?: boolean
 }
 
 export interface NavGroup {
@@ -101,6 +104,7 @@ export const PORTALS: Record<PortalKey, PortalConfig> = {
         items: [
           { title: "Overview", href: "/patient", icon: LayoutDashboard },
           { title: "Appointments", href: "/patient/appointments", icon: CalendarDays },
+          { title: "Chat with clinic", href: "/patient/chat", icon: MessagesSquare, chat: true },
           { title: "Medical records", href: "/patient/records", icon: FileText },
           { title: "Bills & packages", href: "/patient/billing", icon: Receipt },
           { title: "Loyalty rewards", href: "/patient/loyalty", icon: Gift },

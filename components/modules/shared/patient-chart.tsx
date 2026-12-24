@@ -1,16 +1,21 @@
 "use client"
 
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { useMemo, useState } from "react"
 import { Select as MantineSelect } from "@mantine/core"
-import { ArrowLeft, Cake, CalendarDays, CalendarPlus, CircleAlert, Droplet, FileSignature, Gift, IdCard, Images, Mail, MapPin, MessageCircle, Package, Pencil, Phone, Pill, Receipt, Salad, UserRound } from "lucide-react"
+import { ArrowLeft, Cake, CalendarDays, CalendarPlus, CircleAlert, Droplet, FileSignature, Gift, IdCard, Images, Mail, MapPin, MessageCircle, MessagesSquare, Package, Pencil, Phone, Pill, Receipt, Salad, UserRound } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
+import { ChatPanel } from "@/components/chat-panel"
 import { InvoicePreview } from "@/components/invoice-preview"
 import { BillDialog, CollectDialog } from "@/components/modules/shared/bill-dialog"
-import { ConsentsTab, DietTab, FilesTab, LoyaltyTab, PackagesTab, PrescriptionsTab, SignConsentDialog } from "@/components/modules/shared/chart-tabs"
+import { ConsentsTab, DietTab, FilesTab, LoyaltyTab, PackagesTab, PrescriptionsTab } from "@/components/modules/shared/chart-tabs"
+import { ConsentDialog } from "@/components/modules/shared/consent-dialog"
+import { DietDialog } from "@/components/modules/shared/diet-dialog"
 import { MedicalPanel } from "@/components/modules/shared/medical-panel"
+import { PackageDialog } from "@/components/modules/shared/package-dialog"
 import { RecordDialog } from "@/components/modules/shared/record-dialog"
 import { AddRecordMenu, BillRow, canBeBilled, Timeline, VisitCard, type Visit, type VisitActions } from "@/components/modules/shared/visit-timeline"
 import { PatientAvatar } from "@/components/patient-avatar"
@@ -27,7 +32,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useClinicRecords, withSessionsUsed } from "@/components/use-clinic-records"
+import { useClinicRecords, withSavedConsents, withSessionsUsed } from "@/components/use-clinic-records"
+import { unreadFor, useChat } from "@/components/use-chat"
 import { usePatients } from "@/components/use-patients"
 import {
   branchName,
@@ -47,7 +53,7 @@ import {
 import { dayDiff } from "@/lib/data/seed"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
 import { NO_ALLERGIES } from "@/lib/medical"
-import type { Appointment, Invoice, Prescription, RecordKind, VisitRecord } from "@/lib/types"
+import type { Appointment, DietChart, Invoice, Prescription, RecordKind, VisitRecord } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Mode = "admin" | "doctor"
@@ -107,21 +113,26 @@ function useChart(patientId: string) {
       records,
       loyalty: [...session.loyalty.filter((l) => l.patientId === patientId).reverse(), ...patientLoyalty(patientId)],
       packages: withSessionsUsed(patientPackages(patientId), session.sessionsUsed),
-      consents: patientConsents(patientId).map((c) => (session.signedConsents.includes(c.id) ? { ...c, status: "Signed" as const, signedVia: "Tablet" as const, date: TODAY } : c)),
+      diet: patientDietCharts(patientId),
+      consents: withSavedConsents(patientConsents(patientId), session.consents.filter((c) => c.patientId === patientId)),
     }
   }, [all, session, patientId])
 }
 
 export function PatientChart({ patientId, mode, backHref }: { patientId: string; mode: Mode; backHref: string }) {
   const patient = usePatients().find((p) => p.id === patientId)
-  const { visits, loose, photos, bills, added, records, loyalty, packages, consents } = useChart(patientId)
-  const diet = patientDietCharts(patientId)
+  const { visits, loose, photos, bills, added, records, loyalty, packages, diet, consents } = useChart(patientId)
+
+  const chat = useChat()
+  const tabParam = useSearchParams().get("tab")
 
   const [show, setShow] = useState<(typeof SHOW)[number]>("All visits")
   const [booking, setBooking] = useState<{ procedureId?: string } | null>(null)
   const [adding, setAdding] = useState<{ kind: RecordKind; appointment?: Appointment; repeat?: Prescription } | null>(null)
   const [billing, setBilling] = useState<{ visit?: Visit; blank?: boolean } | null>(null)
   const [collecting, setCollecting] = useState<Invoice | null>(null)
+  const [sellingPackage, setSellingPackage] = useState(false)
+  const [dieting, setDieting] = useState<{ from?: DietChart } | null>(null)
   const [preview, setPreview] = useState<Invoice | null>(null)
 
   const [birthdayOpen, setBirthdayOpen] = useState(isBirthdayInCurrentMonth(patient?.dob))
@@ -169,12 +180,15 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
     ["visits", "Visits", CalendarDays, visits.length],
     ["billing", "Billing", Receipt, bills.length],
     ["rx", "Prescriptions", Pill, prescriptions.length],
-    ["files", "Photos & files", Images, fileCount],
+    ["files", "Files", Images, fileCount],
     ["consents", "Consents", FileSignature, consents.length],
     ["packages", "Packages", Package, packages.length],
     ["loyalty", "Loyalty", Gift, null],
-    ["diet", "Diet charts", Salad, diet.length],
+    ["diet", "Diet", Salad, diet.length],
+    ["chat", "Chat", MessagesSquare, unreadFor(chat, "clinic", patientId).length],
   ] as const
+  // Kept in the address so notifications can link to a tab and a refresh stays on it.
+  const tab = tabs.find(([value]) => value === tabParam)?.[0] ?? "visits"
 
   return (
     <>
@@ -222,7 +236,8 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
               <div className="flex flex-wrap items-center gap-1.5">
                 <h1 className="mr-1 text-lg leading-tight font-semibold tracking-tight">{patient.name}</h1>
                 <StatusBadge status={patient.status} />
-                {patient.tags.map((t) => (
+                {/* VIP is on the picture. */}
+                {patient.tags.filter((t) => t !== "VIP").map((t) => (
                   <Badge key={t} variant="outline">
                     {t}
                   </Badge>
@@ -274,14 +289,6 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
               <Receipt /> Counter bill
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => toast.success("WhatsApp message queued", { description: patient.phone })}>
-            <MessageCircle /> WhatsApp
-          </Button>
-          {patient.pendingDue > 0 && (
-            <Button size="sm" variant="outline" onClick={() => toast.success("Payment reminder sent", { description: "WhatsApp + SMS with pay link" })}>
-              <CircleAlert /> Payment reminder
-            </Button>
-          )}
           <RegisterPatientDialog defaultBranch={patient.branchId} base={backHref.replace(/\/patients$/, "")} patient={patient}>
             <Button size="sm" variant="outline">
               <Pencil /> Edit profile
@@ -300,8 +307,8 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
       </header>
 
       <div className="-mt-2 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <Tabs defaultValue="visits" className="@container min-w-0">
-          <TabsList className="grid h-auto! w-full grid-cols-4 gap-1 rounded-xl border bg-card p-1 shadow-xs @min-[48rem]:flex">
+        <Tabs value={tab} onValueChange={(value) => window.history.replaceState(null, "", `?tab=${value}`)} className="@container min-w-0">
+          <TabsList className="grid h-auto! w-full grid-cols-3 gap-1 rounded-xl border bg-card p-1 shadow-xs @min-[48rem]:flex">
             {tabs.map(([value, label, Icon, count]) => (
               <TabsTrigger
                 key={value}
@@ -312,11 +319,11 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
                 <Icon className="text-primary group-data-active/tab:text-primary-foreground sm:hidden @min-[60rem]:block" aria-hidden />
                 {label}
                 {!!count && (
-                  <span className="min-w-5 rounded-full bg-primary/10 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-primary tabular-nums group-data-active/tab:bg-white/25 group-data-active/tab:text-primary-foreground max-sm:absolute max-sm:top-0.5 max-sm:right-1 max-sm:min-w-4 max-sm:px-1 max-sm:leading-4">
+                  <span className={cn("min-w-5 rounded-full bg-primary/10 px-1.5 text-center text-[11px] leading-[18px] font-semibold text-primary tabular-nums group-data-active/tab:bg-white/25 group-data-active/tab:text-primary-foreground max-sm:absolute max-sm:top-0.5 max-sm:right-1 max-sm:min-w-4 max-sm:px-1 max-sm:leading-4", value === "chat" && "bg-destructive text-white")}>
                     {count}
                   </span>
                 )}
-                {value === "consents" && consents.some((c) => c.status === "Pending") && <span className="size-2 rounded-full bg-amber-500 ring-2 ring-card max-sm:absolute max-sm:top-1 max-sm:left-2" role="img" aria-label="Signature needed" />}
+                {value === "consents" && consents.some((c) => c.status === "Pending") && <span className="size-2 rounded-full bg-amber-500 ring-2 ring-card max-sm:absolute max-sm:top-1 max-sm:left-2" role="img" aria-label="Consent needed" />}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -335,7 +342,22 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
               <Timeline key={g.title} title={g.title}>
                 {g.visits.map((v) => {
                   const consent = v.appointment && pendingConsent(v.appointment)
-                  return <VisitCard key={v.appointment?.id} visit={v} actions={actions} consent={consent && <SignConsentDialog consent={consent} />} />
+                  return (
+                    <VisitCard
+                      key={v.appointment?.id}
+                      visit={v}
+                      actions={actions}
+                      consent={
+                        consent && (
+                          <ConsentDialog patient={patient} consents={consents} upcoming={upcoming} procedureId={consent.procedureId}>
+                            <Button size="xs" variant="outline">
+                              <FileSignature /> Consent needed
+                            </Button>
+                          </ConsentDialog>
+                        )
+                      }
+                    />
+                  )
                 })}
               </Timeline>
             ))}
@@ -410,11 +432,11 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           </TabsContent>
 
           <TabsContent value="consents" className="mt-1 space-y-4">
-            <ConsentsTab consents={consents} upcoming={upcoming} phone={patient.phone} />
+            <ConsentsTab patient={patient} consents={consents} upcoming={upcoming} />
           </TabsContent>
 
           <TabsContent value="packages" className="mt-1 space-y-4">
-            <PackagesTab packages={packages} upcoming={upcoming} onBook={(procedureId) => setBooking({ procedureId })} />
+            <PackagesTab packages={packages} upcoming={upcoming} onBook={(procedureId) => setBooking({ procedureId })} onAdd={() => setSellingPackage(true)} />
           </TabsContent>
 
           <TabsContent value="loyalty" className="mt-1 space-y-4">
@@ -422,7 +444,11 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           </TabsContent>
 
           <TabsContent value="diet" className="mt-1 space-y-4">
-            <DietTab charts={diet} phone={patient.phone} canIssue={mode === "doctor"} />
+            <DietTab charts={diet} phone={patient.phone} onAdd={() => setDieting({})} onRepeat={(from) => setDieting({ from })} />
+          </TabsContent>
+
+          <TabsContent value="chat" className="mt-1">
+            <ChatPanel patientId={patient.id} side="clinic" authorId={me} title={`Chat with ${patient.name}`} note="The patient reads and replies in the patient app." />
           </TabsContent>
         </Tabs>
         <MedicalPanel patient={patient} packages={packages} records={records.filter((r) => added.has(r))} />
@@ -454,6 +480,20 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           }}
         />
       )}
+      {sellingPackage && (
+        <PackageDialog
+          patient={patient}
+          doctorId={doctorFor(todayVisit)}
+          packages={packages}
+          canBill={canBill}
+          onOpenChange={setSellingPackage}
+          onSold={(bill) => {
+            setSellingPackage(false)
+            if (canBill) setCollecting(bill)
+          }}
+        />
+      )}
+      {dieting && <DietDialog patient={patient} doctorId={doctorFor(todayVisit)} chooseDoctor={mode === "admin"} from={dieting.from} onOpenChange={(o) => !o && setDieting(null)} />}
       {collecting && <CollectDialog invoice={collecting} onOpenChange={(o) => !o && setCollecting(null)} />}
       <InvoicePreview invoice={preview} onOpenChange={(o) => !o && setPreview(null)} />
     </>

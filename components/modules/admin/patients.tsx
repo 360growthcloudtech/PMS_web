@@ -3,12 +3,11 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
-import type { ColDef, GridOptions, ICellRendererParams } from "ag-grid-community"
+import type { ColDef, ICellRendererParams } from "ag-grid-community"
 import { ArrowRight, CircleAlert, Eye, Package, QrCode, UserPlus, Users } from "lucide-react"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
-import { dateFormatter, inrFormatter, StatusCell, TagsCell } from "@/components/grid-cells"
-import { PatientAvatar } from "@/components/patient-avatar"
+import { dateFormatter, inrFormatter, PATIENT_GRID, PatientCell, StatusCell, TagsCell } from "@/components/grid-cells"
 import { matchesFilters, NO_FILTERS, PatientActiveFilters, PatientDateFilter, PatientFilterSheet } from "@/components/patient-filters"
 import { RegisterPatientDialog } from "@/components/register-patient-dialog"
 import { SelfRegistrationDialog } from "@/components/self-registration-dialog"
@@ -17,25 +16,6 @@ import { addDays, branchName, inBranch, TODAY } from "@/lib/data"
 import { formatINRCompact, formatNumber } from "@/lib/format"
 import type { Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
-
-const GRID_OPTIONS: GridOptions<Patient> = {
-  rowHeight: 60,
-  // Filtering lives in the filter panel, so the headers only sort.
-  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 110, cellStyle: { lineHeight: "58px" } },
-}
-
-function PatientCell({ data }: ICellRendererParams<Patient>) {
-  if (!data) return null
-  return (
-    <div className="flex h-full items-center gap-3">
-      <PatientAvatar patient={data} />
-      <div className="min-w-0 leading-tight">
-        <div className="truncate font-medium">{data.name}</div>
-        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{data.uhid}</div>
-      </div>
-    </div>
-  )
-}
 
 export function PatientsModule({ base }: { base: string }) {
   const { branch } = useBranch()
@@ -159,7 +139,7 @@ export function PatientsModule({ base }: { base: string }) {
         rowData={visible}
         columnDefs={columnDefs}
         height={620}
-        gridOptions={GRID_OPTIONS}
+        gridOptions={PATIENT_GRID}
         toolbar={
           <>
             <PatientDateFilter value={applied} onChange={setFilters} />
