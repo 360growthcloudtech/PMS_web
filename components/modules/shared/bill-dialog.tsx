@@ -9,8 +9,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { collectPayment, createInvoice } from "@/components/use-clinic-records"
-import { billTotals, procedureLine, RETAIL_PRODUCTS, type BillLine } from "@/lib/bill"
-import { branchName, getProcedure, getStaff, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
+import { emailedNote } from "@/components/use-clinic-settings"
+import { billTotals, GST_PCT, procedureLine, RETAIL_PRODUCTS, type BillLine } from "@/lib/bill"
+import { branchName, getPatient, getProcedure, getStaff, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
 import { DEMO_OTP } from "@/lib/otp"
 import type { Appointment, CardNetwork, Invoice, Patient, PatientPackage, PaymentMode } from "@/lib/types"
@@ -70,7 +71,7 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
     const proc = getProcedure(ref)
     if (proc) return { ...procedureLine(proc, getStaff(doctorId)?.fee), usePackage: usable.some((p) => p.procedureId === ref) }
     const product = RETAIL_PRODUCTS.find((p) => p.id === ref)
-    return product && { ref, description: product.name, category: "Product", rate: product.price, qty: 1, usePackage: false }
+    return product && { ref, description: product.name, category: "Product", rate: product.price, gst: GST_PCT, qty: 1, usePackage: false }
   }
 
   const [lines, setLines] = useState<BillLine[]>(() =>
@@ -119,7 +120,7 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
       bill.usedPackages
     )
     toast.success(`Bill ${invoice.number} created`, {
-      description: received ? `${formatINR(received)} received${received < bill.total ? `, ${formatINR(bill.total - received)} due` : ""}` : bill.total ? `${formatINR(bill.total)} due` : "Covered by package",
+      description: emailedNote(bill.total > 0 && received >= bill.total, patient.email) ?? (received ? `${formatINR(received)} received${received < bill.total ? `, ${formatINR(bill.total - received)} due` : ""}` : bill.total ? `${formatINR(bill.total)} due` : "Covered by package"),
     })
     onCreated(invoice)
   }
@@ -251,7 +252,7 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
               {[
                 ["Subtotal", bill.subtotal],
                 ...(bill.discount ? [["Discount", -bill.discount]] : []),
-                ["GST 18% (CGST 9 + SGST 9)", bill.gstAmount],
+                ["GST (CGST + SGST)", bill.gstAmount],
                 ...(bill.loyaltyRedeemed ? [["Points used", -bill.loyaltyRedeemed]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between text-muted-foreground">
@@ -321,7 +322,7 @@ export function CollectDialog({ invoice, onOpenChange }: { invoice: Invoice; onO
           disabled={value <= 0 || value > due}
           onClick={() => {
             collectPayment(invoice, value, mode)
-            toast.success(`${formatINR(value)} received`, { description: `${invoice.number} · ${mode}` })
+            toast.success(`${formatINR(value)} received`, { description: emailedNote(value >= due, getPatient(invoice.patientId)?.email) ?? `${invoice.number} · ${mode}` })
             onOpenChange(false)
           }}
         >

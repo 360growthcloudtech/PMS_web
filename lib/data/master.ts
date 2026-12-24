@@ -7,6 +7,8 @@ import type {
   Room,
   Staff,
 } from "@/lib/types"
+import { DAYS, weekOf } from "@/lib/schedule"
+import { withBatches } from "@/lib/stock"
 
 export const ORGANISATION = {
   name: "Skinfinity Derma",
@@ -87,15 +89,15 @@ export const procedures: Procedure[] = [
   { id: "PR-05", name: "FUE Hair Transplant", category: "Hair", price: 95000, duration: 360, roomType: "Hair Transplant", consumables: [{ itemId: "IN-07", qty: 1 }, { itemId: "IN-06", qty: 6 }], gst: 18, active: true },
   { id: "PR-06", name: "Mesotherapy (Scalp)", category: "Hair", price: 4500, duration: 45, roomType: "Procedure", consumables: [{ itemId: "IN-08", qty: 1 }], gst: 18, active: true },
   { id: "PR-07", name: "Botox – Forehead", category: "Aesthetic", price: 18000, duration: 30, roomType: "Procedure", consumables: [{ itemId: "IN-01", qty: 1 }, { itemId: "IN-06", qty: 1 }], gst: 18, active: true },
-  { id: "PR-08", name: "Dermal Fillers – Lips", category: "Aesthetic", price: 28000, duration: 45, roomType: "Procedure", consumables: [{ itemId: "IN-02", qty: 1 }, { itemId: "IN-06", qty: 1 }], gst: 18, active: true },
-  { id: "PR-09", name: "HydraFacial", category: "Aesthetic", price: 5500, duration: 50, roomType: "Procedure", consumables: [{ itemId: "IN-09", qty: 1 }], gst: 18, active: true },
+  { id: "PR-08", name: "Dermal Fillers – Lips", category: "Aesthetic", price: 28000, duration: 45, roomType: "Procedure", consumables: [{ itemId: "IN-02", qty: 1 }, { itemId: "IN-06", qty: 1 }], gst: 18, active: true, notes: "For 1 ml. Numbing cream is included." },
+  { id: "PR-09", name: "HydraFacial", category: "Aesthetic", price: 5500, duration: 50, roomType: "Procedure", consumables: [{ itemId: "IN-09", qty: 1 }], gst: 18, active: true, notes: "One session. Serum and mask are included." },
   { id: "PR-10", name: "Thread Lift", category: "Aesthetic", price: 45000, duration: 90, roomType: "OT", consumables: [{ itemId: "IN-03", qty: 4 }, { itemId: "IN-06", qty: 2 }], gst: 18, active: true },
-  { id: "PR-11", name: "Chemical Peel", category: "Skin", price: 3500, duration: 40, roomType: "Procedure", consumables: [{ itemId: "IN-10", qty: 1 }], gst: 18, active: true },
+  { id: "PR-11", name: "Chemical Peel", category: "Skin", price: 3500, duration: 40, roomType: "Procedure", consumables: [{ itemId: "IN-10", qty: 1 }], gst: 18, active: true, notes: "One session. A patch test is done first, free of charge." },
   { id: "PR-12", name: "Acne Scar Microneedling", category: "Skin", price: 7500, duration: 60, roomType: "Procedure", consumables: [{ itemId: "IN-11", qty: 1 }], gst: 18, active: true },
-  { id: "PR-13", name: "Laser Hair Reduction – Full Face", category: "Laser", price: 4000, duration: 30, roomType: "Laser", consumables: [{ itemId: "IN-12", qty: 1 }], gst: 18, active: true },
+  { id: "PR-13", name: "Laser Hair Reduction – Full Face", category: "Laser", price: 4000, duration: 30, roomType: "Laser", consumables: [{ itemId: "IN-12", qty: 1 }], gst: 18, active: true, notes: "One session. Most people need 6 to 8." },
   { id: "PR-14", name: "Laser Hair Reduction – Full Body", category: "Laser", price: 22000, duration: 120, roomType: "Laser", consumables: [{ itemId: "IN-12", qty: 3 }], gst: 18, active: true },
   { id: "PR-15", name: "Q-Switch Laser Toning", category: "Laser", price: 6000, duration: 40, roomType: "Laser", consumables: [{ itemId: "IN-12", qty: 1 }], gst: 18, active: true },
-  { id: "PR-16", name: "IV Glutathione Drip", category: "Wellness", price: 8000, duration: 45, roomType: "Procedure", consumables: [{ itemId: "IN-13", qty: 1 }, { itemId: "IN-06", qty: 1 }], gst: 18, active: true },
+  { id: "PR-16", name: "IV Glutathione Drip", category: "Wellness", price: 8000, duration: 45, roomType: "Procedure", consumables: [{ itemId: "IN-13", qty: 1 }, { itemId: "IN-06", qty: 1 }], gst: 18, active: true, notes: "One drip. A blood report from the last 3 months is needed." },
   { id: "PR-17", name: "Diet & Nutrition Counselling", category: "Wellness", price: 1500, duration: 30, roomType: "Consultation", consumables: [], gst: 18, active: true },
   { id: "PR-18", name: "Carbon Laser Facial", category: "Laser", price: 5000, duration: 45, roomType: "Laser", consumables: [{ itemId: "IN-14", qty: 1 }], gst: 18, active: false },
 ]
@@ -123,8 +125,10 @@ export const rooms: Room[] = branches.flatMap((b, bi) =>
   }))
 )
 
-type StaffSeed = Omit<Staff, "id" | "email" | "branchId" | "joinedOn" | "status" | "rating"> & {
+type StaffSeed = Omit<Staff, "id" | "email" | "branchId" | "joinedOn" | "status" | "rating" | "hours"> & {
   branch: number
+  timings?: string
+  workingDays?: string
 }
 
 const staffSeeds: StaffSeed[] = [
@@ -166,12 +170,16 @@ const staffSeeds: StaffSeed[] = [
 ]
 
 export const staff: Staff[] = staffSeeds.map((s, i) => {
-  const { branch, ...rest } = s
+  const { branch, timings = "10:00 – 19:00", workingDays = "Mon – Sat", ...rest } = s
+  const [start, end] = timings.split(" – ")
+  const [from, to] = workingDays.split(" – ").map((d) => DAYS.indexOf(d))
   const handle = s.name.replace(/^Dr\.\s*/, "").toLowerCase().replace(/\s+/g, ".")
   return {
     ...rest,
     id: `ST-${String(i + 1).padStart(3, "0")}`,
     branchId: branches[branch].id,
+    // Every other doctor also takes video visits, and some are online only on Saturdays.
+    hours: weekOf({ start, end, ...(s.role === "doctor" && i % 2 === 0 && { mode: "both" as const }) }, from, to).map((h, day) => (h && s.role === "doctor" && i % 5 === 1 && day === 5 ? { ...h, mode: "video" as const } : h)),
     email: `${handle}@skinfinityderma.in`,
     joinedOn: `20${String(18 + (i % 7)).padStart(2, "0")}-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 27) + 1).padStart(2, "0")}`,
     status: i === 14 ? "On Leave" : "Active",
@@ -179,7 +187,7 @@ export const staff: Staff[] = staffSeeds.map((s, i) => {
   }
 })
 
-const inventorySeeds: Omit<InventoryItem, "id" | "branchId" | "stock">[] = [
+const inventorySeeds: Omit<InventoryItem, "id" | "branchId" | "stock" | "price" | "batches">[] = [
   { name: "Botulinum Toxin 100U", sku: "INJ-BTX-100", category: "Injectable", unit: "vial", reorderLevel: 6, unitCost: 9800, expiry: "2027-03-31", supplier: "Allergan India" },
   { name: "HA Filler 1ml", sku: "INJ-HAF-1", category: "Injectable", unit: "syringe", reorderLevel: 8, unitCost: 11500, expiry: "2027-06-30", supplier: "Galderma" },
   { name: "PDO Threads (pack of 10)", sku: "THR-PDO-10", category: "Injectable", unit: "pack", reorderLevel: 5, unitCost: 4200, expiry: "2028-01-31", supplier: "Aptos" },
@@ -196,18 +204,31 @@ const inventorySeeds: Omit<InventoryItem, "id" | "branchId" | "stock">[] = [
   { name: "Carbon Lotion", sku: "LAS-CRB", category: "Laser Consumable", unit: "tube", reorderLevel: 5, unitCost: 1200, expiry: "2027-05-31", supplier: "Lutronic" },
   { name: "Sunscreen SPF 50 (Retail)", sku: "RTL-SPF50", category: "Retail", unit: "tube", reorderLevel: 25, unitCost: 650, expiry: "2027-09-30", supplier: "La Roche-Posay" },
   { name: "Minoxidil 5% (Retail)", sku: "RTL-MNX5", category: "Retail", unit: "bottle", reorderLevel: 20, unitCost: 540, expiry: "2027-07-31", supplier: "Dr. Reddy's" },
+  { name: "Adapalene 0.1% Gel", sku: "MED-ADP-01", category: "Medicine", unit: "tube", reorderLevel: 15, unitCost: 180, expiry: "2027-06-30", supplier: "Galderma" },
+  { name: "Doxycycline 100mg", sku: "MED-DOX-100", category: "Medicine", unit: "strip", reorderLevel: 30, unitCost: 45, expiry: "2027-02-28", supplier: "Sun Pharma" },
+  { name: "Biotin 10mg", sku: "MED-BIO-10", category: "Medicine", unit: "strip", reorderLevel: 25, unitCost: 95, expiry: "2026-12-31", supplier: "Sun Pharma" },
+  { name: "Ceramide Moisturiser", sku: "MED-CER-M", category: "Medicine", unit: "tube", reorderLevel: 15, unitCost: 320, expiry: "2027-11-30", supplier: "La Roche-Posay" },
+  { name: "Ketoconazole 2% Shampoo", sku: "MED-KTZ-2", category: "Medicine", unit: "bottle", reorderLevel: 20, unitCost: 210, expiry: "2027-04-30", supplier: "Dr. Reddy's" },
+  { name: "Vitamin D3 60K", sku: "MED-VD3-60", category: "Medicine", unit: "strip", reorderLevel: 40, unitCost: 55, expiry: "2027-08-31", supplier: "Sun Pharma" },
+  { name: "Dermatoscope", sku: "EQP-DSC", category: "Equipment", unit: "piece", reorderLevel: 0, unitCost: 42000, expiry: "", supplier: "Heine" },
+  { name: "Derma Pen", sku: "EQP-DPN", category: "Equipment", unit: "piece", reorderLevel: 0, unitCost: 28000, expiry: "", supplier: "Dermapen" },
+  { name: "PRP Centrifuge", sku: "EQP-CTF", category: "Equipment", unit: "piece", reorderLevel: 0, unitCost: 65000, expiry: "", supplier: "RegenLab" },
 ]
 
 export const inventory: InventoryItem[] = branches.slice(0, 3).flatMap((b, bi) =>
   inventorySeeds.map((item, ii) => {
     const base = item.reorderLevel * 3
     const swing = ((ii * 7 + bi * 11) % 10) - 3 // a few items dip below reorder level
-    return {
-      ...item,
-      id: `IN-${String(ii + 1).padStart(2, "0")}`,
-      branchId: b.id,
-      stock: Math.max(0, Math.round(base + (swing * item.reorderLevel) / 2.2) - (ii % 5 === 0 ? base : 0)),
-    }
+    const stock = item.category === "Equipment" ? 1 + ((ii + bi) % 2) : Math.max(0, Math.round(base + (swing * item.reorderLevel) / 2.2) - (ii % 5 === 0 ? base : 0))
+    const sold = ["Medicine", "Retail", "Topical", "Hair Care"].includes(item.category)
+    return withBatches(
+      { ...item, id: `IN-${String(ii + 1).padStart(2, "0")}`, branchId: b.id, stock, price: sold ? Math.round((item.unitCost * 1.4) / 10) * 10 : 0, ...(sold && { gst: item.category === "Medicine" ? 5 : 18 }), batches: [] },
+      [
+        { no: `B${2600 + ii * 7 + bi}`, expiry: item.expiry, qty: stock, cost: item.unitCost },
+        // A few old batches still on the shelf.
+        ...(["MED-BIO-10", "INJ-MESO-H"].includes(item.sku) ? [{ no: `B${2100 + ii + bi}`, expiry: "2026-09-30", qty: 4 + bi, cost: item.unitCost }] : []),
+      ]
+    )
   })
 )
 

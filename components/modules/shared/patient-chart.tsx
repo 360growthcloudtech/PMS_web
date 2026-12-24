@@ -226,8 +226,8 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
       <header className="overflow-hidden rounded-2xl border bg-card shadow-xs">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 p-3">
           <div className="flex min-w-72 flex-1 items-center gap-3">
-            <Button variant="ghost" size="icon-sm" asChild>
-              <Link href={backHref} aria-label="Back to patients" title="Back to patients">
+            <Button variant="ghost" size="icon-sm" title="Back to patients" asChild>
+              <Link href={backHref} aria-label="Back to patients">
                 <ArrowLeft />
               </Link>
             </Button>

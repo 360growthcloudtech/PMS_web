@@ -1,8 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { appointments as seedAppointments, getRoom } from "@/lib/data"
+import { appointments as seedAppointments, getRoom, getStaff, staffLeaves } from "@/lib/data"
 import { toMinutes } from "@/lib/data/seed"
+import { shiftOn, shiftText } from "@/lib/schedule"
 import type { Appointment, AppointmentStatus, CalendarBlock, Room } from "@/lib/types"
 
 /**
@@ -25,6 +26,8 @@ interface AppointmentStore {
     block?: CalendarBlock
     /** Set when the room is out of use. */
     maintenance?: Room
+    /** Set when the doctor or therapist does not work at this time. */
+    offDuty?: string
   }
 }
 
@@ -32,6 +35,16 @@ const StoreContext = React.createContext<AppointmentStore | null>(null)
 
 const overlaps = (a: { start: string; end: string }, b: { start: string; end: string }) =>
   toMinutes(a.start) < toMinutes(b.end) && toMinutes(a.end) > toMinutes(b.start)
+
+/** Why someone cannot be booked at this time, or undefined when they are working. */
+function offDuty(staffId: string | undefined, { date, start, end }: Pick<Appointment, "date" | "start" | "end">) {
+  const person = getStaff(staffId)
+  if (!person) return
+  const { shift, reason } = shiftOn(person, date, staffLeaves)
+  if (!shift) return `${person.name} is not working this day (${reason.toLowerCase()})`
+  if (shift.mode === "video") return `${person.name} sees patients only online this day`
+  if (start < shift.start || end > shift.end) return `${person.name} works ${shiftText(shift)} this day`
+}
 
 export function AppointmentStoreProvider({ children }: { children: React.ReactNode }) {
   const [added, setAdded] = React.useState<Appointment[]>([])
@@ -68,6 +81,7 @@ export function AppointmentStoreProvider({ children }: { children: React.ReactNo
           room: room ? active.find((a) => a.roomId === draft.roomId) : undefined,
           doctor: active.find((a) => a.doctorId === draft.doctorId),
           therapist: draft.therapistId ? active.find((a) => a.therapistId === draft.therapistId) : undefined,
+          offDuty: offDuty(draft.doctorId, draft) ?? offDuty(draft.therapistId, draft),
           block: blocks.find(
             (b) => b.branchId === draft.branchId && b.date === draft.date && (!b.doctorId || b.doctorId === draft.doctorId) && overlaps(b, draft)
           ),

@@ -7,16 +7,20 @@ import { Camera, FileSignature, FileText, FileUp, KeyRound, Printer, ShieldCheck
 import { toast } from "sonner"
 import { BrandLogo } from "@/components/brand-logo"
 import { PrintSheet } from "@/components/print-sheet"
+import { RichTextView } from "@/components/rich-text-view"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { saveConsent } from "@/components/use-clinic-records"
-import { DECLARATION, FORM_LANGUAGES, FORM_TEXT, formFor, needsConsent, type FormLanguage } from "@/lib/consent-form"
+import { useClinicSettings } from "@/components/use-clinic-settings"
+import { Segments } from "@/components/workbench"
+import { FORM_LANGUAGES, FORM_TEXT, fillWording, formFor, inLanguage, needsConsent, type FormLanguage, type Letterhead } from "@/lib/consent-form"
 import { getBranch, getProcedure, NOW_TIME, ORGANISATION, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatTime } from "@/lib/format"
+import { fillText } from "@/lib/placeholders"
 import { DEMO_OTP } from "@/lib/otp"
-import type { Appointment, Consent, Patient, Procedure } from "@/lib/types"
+import type { Appointment, Consent, ConsentWording, Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Details = NonNullable<Consent["details"]>
@@ -28,60 +32,41 @@ const MAX_FILE_MB = 10
 
 const inDialog = { withinPortal: false, shadow: "md" as const }
 
-function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
-  return (
-    <div role="group" aria-label={label} className="flex w-fit overflow-hidden rounded-md border bg-card">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={cn("h-7 border-r px-3 text-[13px]! outline-none last:border-r-0 hover:bg-muted focus-visible:bg-muted", value === o.value && "bg-slate-600 text-white hover:bg-slate-600 focus-visible:bg-slate-700")}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function List({ title, lines }: { title: string; lines: string[] }) {
-  return (
-    <section>
-      <h3 className="font-semibold">{title}</h3>
-      <ul className="list-disc space-y-0.5 pl-5">
-        {lines.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 /** The wording itself, the same on screen and on paper. */
-function FormWording({ procedure, language }: { procedure: Procedure; language: FormLanguage }) {
-  const t = FORM_TEXT[language]
-  const form = formFor(procedure)
+function FormWording({ form, language }: { form: ConsentWording; language: FormLanguage }) {
   return (
     <div lang={language} className="space-y-3">
-      <section>
-        <h3 className="font-semibold">{t.about}</h3>
-        <p>{form.about[language]}</p>
-      </section>
-      <List title={t.risks} lines={form.risks[language]} />
-      <List title={t.care} lines={form.care[language]} />
-      <List title={t.declaration} lines={DECLARATION[language]} />
-      <p>{t.data}</p>
+      {inLanguage(form, language).sections.map((s) => (
+        <section key={s.id}>
+          <h3 className="font-semibold">{s.heading}</h3>
+          <RichTextView html={s.body} />
+        </section>
+      ))}
+      <p>{FORM_TEXT[language].data}</p>
     </div>
   )
+}
+
+const formValues = (patient: Patient, procedureId: string, doctorId?: string) => ({ treatment: procedureName(procedureId), patient: patient.name, doctor: doctorId && staffName(doctorId), clinic: `${ORGANISATION.name}, ${getBranch(patient.branchId)?.name}` })
+const LOGO = { small: "h-[10mm]", medium: "h-[14mm]", large: "h-[20mm]" }
+
+interface PaperProps {
+  form: ConsentWording
+  letterhead: Letterhead
+  patient: Patient
+  procedureId: string
+  language: FormLanguage
+  doctorId?: string
+  consent?: Consent
 }
 
 /** One A4 page. Blank for signing by hand, or filled in when `consent` was given by OTP. */
-function ConsentSheet({ patient, procedure, language, doctorId, consent }: { patient: Patient; procedure: Procedure; language: FormLanguage; doctorId?: string; consent?: Consent }) {
+export function ConsentPaper({ form: template, letterhead, patient, procedureId, language, doctorId, consent }: PaperProps) {
   const t = FORM_TEXT[language]
   const d = consent?.details
   const branch = getBranch(patient.branchId)
+  const form = fillWording(template, formValues(patient, procedureId, doctorId))
+  const address = fillText(letterhead.address, { clinic: `${ORGANISATION.name}, ${branch?.name}`, address: branch?.address, phone: branch?.phone, website: ORGANISATION.website, gstin: branch?.gstin ?? ORGANISATION.gstin }, "")
   const tick = (label: string, value?: boolean) => (
     <p className="flex justify-between gap-[4mm]">
       <span>{label}</span>
@@ -97,20 +82,18 @@ function ConsentSheet({ patient, procedure, language, doctorId, consent }: { pat
     </div>
   )
   return (
-    <PrintSheet>
       <div lang={language} className="space-y-[3mm] text-[10pt] leading-[1.35]">
-        <header className="flex items-center justify-between border-b border-black/40 pb-[3mm]">
-          <BrandLogo priority className="h-[14mm]" />
-          <p className="text-right text-[8.5pt]">
-            {ORGANISATION.name}, {branch?.name}
-            <br />
-            {branch?.address}
-            <br />
-            {branch?.phone}
-          </p>
+        <header className="flex items-center justify-between gap-[6mm] border-b border-black/40 pb-[3mm]">
+          {letterhead.logo === "custom" && letterhead.picture ? (
+            // eslint-disable-next-line @next/next/no-img-element -- an uploaded picture, nothing to optimise
+            <img src={letterhead.picture} alt="Clinic logo" className={cn("max-w-[70mm] object-contain object-left", LOGO[letterhead.logoSize])} />
+          ) : (
+            <span>{(letterhead.logo === "full" || letterhead.logo === "symbol") && <BrandLogo variant={letterhead.logo === "full" ? "full" : "mark"} priority className={LOGO[letterhead.logoSize]} />}</span>
+          )}
+          <p className="max-w-[90mm] text-right text-[8.5pt] break-words whitespace-pre-line">{address.trim()}</p>
         </header>
         <h1 className="text-[15pt] font-semibold">
-          {t.title}: {procedure.name}
+          {inLanguage(form, language).title}
         </h1>
         <p>
           {t.patient}: <b>{patient.name}</b> ({patient.uhid})
@@ -121,7 +104,7 @@ function ConsentSheet({ patient, procedure, language, doctorId, consent }: { pat
             </>
           )}
         </p>
-        <FormWording procedure={procedure} language={language} />
+        <FormWording form={form} language={language} />
         <div className="space-y-[1mm] border-y border-black/40 py-[2mm]">
           {tick(t.photosRecord, d?.photosRecord)}
           {tick(t.photosShare, d?.photosShare)}
@@ -140,7 +123,6 @@ function ConsentSheet({ patient, procedure, language, doctorId, consent }: { pat
           {line(t.date, consent && `${formatDate(consent.date)}${d?.time ? `, ${formatTime(d.time)}` : ""}`)}
         </div>
       </div>
-    </PrintSheet>
   )
 }
 
@@ -257,8 +239,11 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
     setOtpOk(false)
   }
 
+  const { consentForms, consentUse, letterhead } = useClinicSettings()
   const procedure = getProcedure(procedureId)
   const visit = upcoming.find((a) => a.procedureId === procedureId)
+  // Names are filled in now, so the saved copy reads exactly as it was signed.
+  const form = fillWording(formFor(procedureId, consentForms, consentUse), formValues(patient, procedureId, visit?.doctorId))
   const t = FORM_TEXT[language]
   const digital = method === "digital"
 
@@ -310,6 +295,7 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
       witness: witness!,
       details: {
         language,
+        form,
         time: digital ? NOW_TIME : undefined,
         doctorId: visit?.doctorId,
         signedBy: signer === "patient" ? { name: patient.name } : { name: otherName.trim(), relation: relation! },
@@ -379,7 +365,7 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
           {digital ? (
             procedure ? (
               <div className="rounded-lg border bg-card p-4 text-[13px] leading-relaxed">
-                <FormWording procedure={procedure} language={language} />
+                <FormWording form={form} language={language} />
               </div>
             ) : (
               <p className="rounded-lg border border-dashed p-8 text-center text-[13px] text-muted-foreground">The form appears here once a procedure is chosen.</p>
@@ -484,7 +470,7 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
           Save consent
         </Button>
       </footer>
-      {!digital && procedure && <ConsentSheet patient={patient} procedure={procedure} language={language} doctorId={visit?.doctorId} />}
+      {!digital && procedure && <PrintSheet><ConsentPaper form={form} letterhead={letterhead} patient={patient} procedureId={procedureId} language={language} doctorId={visit?.doctorId} /></PrintSheet>}
     </>
   )
 }
@@ -507,8 +493,9 @@ export const howSigned = (c: Consent) => (c.details?.otpPhone ? "OTP" : SIGNED_V
 export const witnessName = (c: Consent) => (c.witness === "—" ? "Not recorded" : c.witness)
 
 export function ViewConsentDialog({ consent: c, patient }: { consent: Consent; patient: Patient }) {
-  const procedure = getProcedure(c.procedureId)
+  const { consentForms, consentUse, letterhead } = useClinicSettings()
   const d = c.details
+  const form = d?.form ?? fillWording(formFor(c.procedureId, consentForms, consentUse), formValues(patient, c.procedureId, d?.doctorId))
   const isDigital = !!d && !d.pages.length
   const facts = [
     ["Signed", `${formatDate(c.date)}${d?.time ? `, ${formatTime(d.time)}` : ""}`],
@@ -551,19 +538,19 @@ export function ViewConsentDialog({ consent: c, patient }: { consent: Consent; p
               ))}
             </div>
           )}
-          {isDigital && procedure && (
+          {isDigital && (
             <div className="rounded-lg border bg-muted/30 p-3 text-[13px]">
-              <FormWording procedure={procedure} language={d.language} />
+              <FormWording form={form} language={d.language} />
             </div>
           )}
           {!d && <p className="rounded-lg border border-dashed p-4 text-center text-[13px] text-muted-foreground">This older record has no signed copy attached.</p>}
         </div>
-        {isDigital && procedure && (
+        {isDigital && (
           <>
             <Button variant="outline" onClick={() => window.print()}>
               <Printer /> Print consent
             </Button>
-            <ConsentSheet patient={patient} procedure={procedure} language={d.language} doctorId={d.doctorId} consent={c} />
+            <PrintSheet><ConsentPaper form={form} letterhead={letterhead} patient={patient} procedureId={c.procedureId} language={d.language} doctorId={d.doctorId} consent={c} /></PrintSheet>
           </>
         )}
       </DialogContent>

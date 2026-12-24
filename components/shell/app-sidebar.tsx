@@ -50,7 +50,7 @@ function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: strin
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
               asChild
-              isActive={pathname ? isActive(pathname, item.href, base) : false}
+              isActive={pathname ? (item.children ?? [item]).some((i) => isActive(pathname, i.href, base)) : false}
               className="data-[active=true]:bg-[#2D5F9A] data-[active=true]:text-white data-[active=true]:shadow-xs hover:bg-white/10"
             >
               <Link href={item.href}>

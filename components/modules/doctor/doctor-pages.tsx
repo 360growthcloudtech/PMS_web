@@ -10,6 +10,7 @@ import { AppointmentSheet } from "@/components/appointment-sheet"
 import { DonutChart, SimpleBarChart } from "@/components/charts"
 import { DataGrid } from "@/components/data-grid"
 import { dateFormatter, inrFormatter, PATIENT_GRID, PatientCell, PatientIdCell, ProgressCell, TagsCell } from "@/components/grid-cells"
+import { HoursEditor } from "@/components/hours-editor"
 import { LiveBoard } from "@/components/live-board"
 import { DoctorProfileCard } from "@/components/modules/admin/staff"
 import { PageHeader, StatCard } from "@/components/page-header"
@@ -18,9 +19,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { saveStaff, useClinicSetup } from "@/components/use-clinic-setup"
 import {
   addDays,
   appointments as allAppointments,
@@ -28,7 +28,6 @@ import {
   doctorTargetsByBucket,
   feedback,
   getPatient,
-  getStaff,
   invoices,
   patientName,
   prescriptions,
@@ -37,6 +36,7 @@ import {
   TODAY,
 } from "@/lib/data"
 import { formatINR, formatINRCompact, formatPercent } from "@/lib/format"
+import { hoursProblem } from "@/lib/schedule"
 import type { Appointment, Patient, Prescription } from "@/lib/types"
 
 const DOCTOR_ID = CURRENT_USERS.doctor.id
@@ -243,18 +243,23 @@ export function DoctorPerformance() {
   )
 }
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
 export function DoctorProfile() {
-  const doctor = getStaff(DOCTOR_ID)!
-  const [days, setDays] = useState<Record<string, boolean>>(Object.fromEntries(DAYS.map((d) => [d, d !== "Sun"])))
+  const doctor = useClinicSetup().staff.find((s) => s.id === DOCTOR_ID)!
+  const [hours, setHours] = useState(doctor.hours)
+  const problem = hoursProblem(hours)
   return (
     <>
       <PageHeader
         title="Profile & timings"
         description="What patients see when booking online, and when you can be booked."
         actions={
-          <Button onClick={() => toast.success("Profile updated")}>
+          <Button
+            disabled={!!problem}
+            onClick={() => {
+              saveStaff({ ...doctor, hours })
+              toast.success("Working hours saved")
+            }}
+          >
             <Save /> Save changes
           </Button>
         }
@@ -264,25 +269,10 @@ export function DoctorProfile() {
         <Card>
           <CardHeader>
             <CardTitle>Weekly availability</CardTitle>
-            <CardDescription>Consultation slots are generated from these timings</CardDescription>
+            <CardDescription>{problem || "Patients and the front desk can book you in these hours"}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            {DAYS.map((d) => (
-              <div key={d} className="flex flex-wrap items-center gap-3 rounded-lg border p-2.5">
-                <Switch checked={days[d]} onCheckedChange={(v) => setDays({ ...days, [d]: v })} />
-                <span className="w-10 text-sm font-medium">{d}</span>
-                {days[d] ? (
-                  <>
-                    <Input type="time" defaultValue="10:00" className="h-8 w-32" />
-                    <span className="text-muted-foreground">to</span>
-                    <Input type="time" defaultValue="18:00" className="h-8 w-32" />
-                    <span className="text-xs text-muted-foreground">Lunch 13:30–14:15</span>
-                  </>
-                ) : (
-                  <span className="text-sm text-muted-foreground">Not available</span>
-                )}
-              </div>
-            ))}
+            <HoursEditor modes value={hours} onChange={setHours} />
           </CardContent>
         </Card>
       </div>

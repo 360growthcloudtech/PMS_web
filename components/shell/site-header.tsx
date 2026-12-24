@@ -24,11 +24,11 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 import { unreadFor, useChat } from "@/components/use-chat"
 import { usePatients } from "@/components/use-patients"
 import { CURRENT_USERS, inBranch, notifications } from "@/lib/data"
-import type { PortalConfig } from "@/lib/navigation"
+import { pagesOf, type PortalConfig } from "@/lib/navigation"
 
 function PageTitle({ portal }: { portal: PortalConfig }) {
   const pathname = usePathname()
-  const items = portal.nav.flatMap((g) => g.items)
+  const items = pagesOf(portal)
   const match =
     items.find((i) => i.href === pathname) ??
     [...items].sort((a, b) => b.href.length - a.href.length).find((i) => i.href !== portal.base && pathname.startsWith(i.href))
@@ -94,8 +94,7 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             <CommandGroup heading="Pages">
-              {portal.nav.flatMap((g) =>
-                g.items.map((item) => (
+              {pagesOf(portal).map((item) => (
                   <CommandItem
                     key={item.href}
                     onSelect={() => {
@@ -106,8 +105,7 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
                     <item.icon />
                     {item.title}
                   </CommandItem>
-                ))
-              )}
+              ))}
             </CommandGroup>
             {portal.key !== "patient" && (
               <CommandGroup heading="Patients">

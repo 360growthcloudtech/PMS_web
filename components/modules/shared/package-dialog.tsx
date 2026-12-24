@@ -8,7 +8,6 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { sellPackage } from "@/components/use-clinic-records"
-import { GST_PCT } from "@/lib/bill"
 import { addDays, doctorOptions, getProcedure, procedures, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR } from "@/lib/format"
 import type { Invoice, Patient, PatientPackage } from "@/lib/types"
@@ -16,7 +15,7 @@ import { cn } from "@/lib/utils"
 
 const SESSIONS = [4, 6, 8, 10]
 const MONTHS = [3, 6, 12, 18, 24]
-const OPTIONS = procedures.filter((p) => p.active && p.roomType !== "Consultation").map((p) => ({ value: p.id, label: p.name }))
+const options = () => procedures.filter((p) => p.active && p.roomType !== "Consultation").map((p) => ({ value: p.id, label: p.name }))
 const inDialog = { withinPortal: false, shadow: "md" as const }
 
 interface PackageDialogProps {
@@ -43,7 +42,8 @@ export function PackageDialog({ patient, doctorId: initialDoctor, packages, canB
   const count = Number(sessions) || 0
   const regular = (procedure?.price ?? 0) * count
   const price = Number(typedPrice ?? regular) || 0
-  const gst = Math.round((price * GST_PCT) / 100)
+  const gstPct = procedure?.gst ?? 18
+  const gst = Math.round((price * gstPct) / 100)
   const total = price + gst
   const validTill = addDays(dayjs(TODAY).add(months, "month").format("YYYY-MM-DD"), -1)
   const running = packages.find((p) => p.procedureId === procedureId && p.usedSessions < p.totalSessions && p.validTill >= TODAY)
@@ -73,7 +73,7 @@ export function PackageDialog({ patient, doctorId: initialDoctor, packages, canB
         </header>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-          <Select size="sm" label="Procedure" required searchable placeholder="Choose a procedure" nothingFoundMessage="Nothing found" data={OPTIONS} value={procedureId} onChange={(v) => { setProcedureId(v); setTypedPrice(null) }} comboboxProps={inDialog} />
+          <Select size="sm" label="Procedure" required searchable placeholder="Choose a procedure" nothingFoundMessage="Nothing found" data={options()} value={procedureId} onChange={(v) => { setProcedureId(v); setTypedPrice(null) }} comboboxProps={inDialog} />
           {running && (
             <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px]">
               <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
@@ -134,7 +134,7 @@ export function PackageDialog({ patient, doctorId: initialDoctor, packages, canB
               <dd>{formatINR(count ? Math.round(price / count) : 0)}</dd>
             </div>
             <div className="flex gap-1.5 text-muted-foreground">
-              <dt>GST {GST_PCT}%</dt>
+              <dt>GST {gstPct}%</dt>
               <dd>{formatINR(gst)}</dd>
             </div>
             <div className="flex gap-1.5 text-base font-semibold">

@@ -19,6 +19,7 @@ import { useBranch } from "@/components/branch-context"
 import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
 import { PageHeader, StatCard } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
+import { useClinicSetup } from "@/components/use-clinic-setup"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -28,7 +29,6 @@ import {
   branchName,
   getPatient,
   inBranch,
-  inventory,
   invoices,
   patientName,
   prescriptions,
@@ -36,6 +36,7 @@ import {
   TODAY,
 } from "@/lib/data"
 import { formatDateShort, formatINR } from "@/lib/format"
+import { availableStock, stockState } from "@/lib/stock"
 import { cn } from "@/lib/utils"
 
 export function PharmacyDashboard({ base }: { base: string }) {
@@ -94,20 +95,21 @@ export function PharmacyDashboard({ base }: { base: string }) {
     }
   }, [branchRx, query, showAllRx])
 
-  const branchInventory = useMemo(() => inBranch(inventory, branch), [branch])
+  const { inventory } = useClinicSetup()
+  const branchInventory = useMemo(() => inBranch(inventory, branch), [inventory, branch])
   const lowStockItems = useMemo(
     () =>
       branchInventory
-        .filter((i) => i.stock <= i.reorderLevel)
-        .sort((a, b) => a.stock - b.stock),
+        .filter((i) => stockState(i, TODAY) !== "In stock")
+        .sort((a, b) => availableStock(a, TODAY) - availableStock(b, TODAY)),
     [branchInventory]
   )
-  const outOfStockCount = lowStockItems.filter((i) => i.stock === 0).length
+  const outOfStockCount = lowStockItems.filter((i) => availableStock(i, TODAY) === 0).length
 
   const expiringItems = useMemo(() => {
     const cutoff = addDays(TODAY, 60)
     return branchInventory
-      .filter((i) => i.expiry <= cutoff)
+      .filter((i) => i.expiry && i.expiry <= cutoff)
       .sort((a, b) => a.expiry.localeCompare(b.expiry))
   }, [branchInventory])
 
@@ -127,7 +129,11 @@ export function PharmacyDashboard({ base }: { base: string }) {
   }, [branch, otcExtra, dateRange])
 
   const retailCatalog = useMemo(
-    () => branchInventory.filter((i) => i.category === "Retail" || i.category === "Topical" || i.category === "Hair Care").slice(0, 6),
+    () =>
+      branchInventory
+        .filter((i) => (i.category === "Retail" || i.category === "Topical" || i.category === "Hair Care") && i.price > 0 && availableStock(i, TODAY) > 0)
+        // Items marked "Sold over the counter" come first.
+        .sort((a, b) => Number(b.category === "Retail") - Number(a.category === "Retail") || a.name.localeCompare(b.name)),
     [branchInventory]
   )
 
@@ -303,7 +309,7 @@ export function PharmacyDashboard({ base }: { base: string }) {
               {expiringItems.slice(0, 4).map((item) => {
                 const flagged = !!flaggedIds[item.id]
                 return (
-                  <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
+                  <div key={`${item.id}-${item.branchId}`} className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{item.name}</p>
                       <p className="text-xs text-muted-foreground">
@@ -349,10 +355,10 @@ export function PharmacyDashboard({ base }: { base: string }) {
             <CardContent className="space-y-2.5">
               {lowStockItems.slice(0, 4).map((item) => {
                 const ordered = !!orderedIds[item.id]
-                const isZero = item.stock === 0
+                const isZero = availableStock(item, TODAY) === 0
                 return (
                   <div
-                    key={item.id}
+                    key={`${item.id}-${item.branchId}`}
                     className={cn(
                       "flex items-center justify-between gap-2 rounded-xl border p-3",
                       isZero ? "border-rose-500/40 bg-rose-500/10" : "bg-muted/30"
@@ -361,7 +367,7 @@ export function PharmacyDashboard({ base }: { base: string }) {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{item.name}</p>
                       <p className={cn("font-mono text-xs", isZero ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
-                        {item.stock} / {item.reorderLevel} {item.unit}
+                        {availableStock(item, TODAY)} / {item.reorderLevel} {item.unit}
                       </p>
                     </div>
                     <Button
@@ -458,20 +464,20 @@ export function PharmacyDashboard({ base }: { base: string }) {
             <DialogTitle>Quick Retail POS (OTC)</DialogTitle>
             <DialogDescription>Sell over-the-counter skincare, sunscreen, or haircare kits directly from pharmacy.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-2">
+          <div className="max-h-[55dvh] space-y-2 overflow-y-auto py-2">
             {retailCatalog.map((item) => (
-              <div key={item.id} className="flex items-center justify-between rounded-lg border p-2.5 text-sm">
+              <div key={`${item.id}-${item.branchId}`} className="flex items-center justify-between rounded-lg border p-2.5 text-sm">
                 <div>
                   <p className="font-medium">{item.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {formatINR(item.unitCost)} · {item.stock} {item.unit} left
+                    {formatINR(item.price)} · {availableStock(item, TODAY)} {item.unit} left
                   </p>
                 </div>
                 <Button
                   size="xs"
                   onClick={() => {
-                    setOtcExtra((prev) => ({ count: prev.count + 1, amount: prev.amount + item.unitCost }))
-                    toast.success(`Sold 1x ${item.name}`, { description: `${formatINR(item.unitCost)} added to Retail POS` })
+                    setOtcExtra((prev) => ({ count: prev.count + 1, amount: prev.amount + item.price }))
+                    toast.success(`Sold 1x ${item.name}`, { description: `${formatINR(item.price)} added to Retail POS` })
                     setRetailOpen(false)
                   }}
                 >

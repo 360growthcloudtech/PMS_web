@@ -88,7 +88,7 @@ export function useMoveAppointment() {
       {pending && (
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>This time overlaps</DialogTitle>
+            <DialogTitle>This time is not free</DialogTitle>
             <DialogDescription>
               Moving {patientName(pending.a.patientId)} to {weekday(pending.next.date)}, {formatDate(pending.next.date)}, {formatTime(pending.next.start)} – {formatTime(pending.next.end)}
             </DialogDescription>

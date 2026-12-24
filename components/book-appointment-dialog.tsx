@@ -16,11 +16,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { branchTeam, CATEGORY_COLORS, categoryOf } from "@/lib/calendar-colors"
+import { branchTeam, categoryColor, categoryOf } from "@/lib/calendar-colors"
 import { describeConflicts } from "@/lib/conflicts"
 import { addDays, addMinutes } from "@/lib/data/seed"
-import { branchName, getPatient, NOW_TIME, procedures, rooms, staff, TODAY } from "@/lib/data"
+import { branchName, getPatient, NOW_TIME, procedures, rooms, staff, staffLeaves, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime, initials, weekday } from "@/lib/format"
+import { shiftOn, shiftText } from "@/lib/schedule"
 import { cn } from "@/lib/utils"
 import type { Appointment } from "@/lib/types"
 
@@ -73,7 +74,8 @@ export function BookAppointmentDialog({
   const [patientId, setPatientId] = useState<string>(initialPatientId)
   const [procedureId, setProcedureId] = useState(initialProcedureId)
   const [date, setDate] = useState(defaultDate)
-  const [start, setStart] = useState("15:00")
+  // Null follows the first free time.
+  const [pickedStart, setStart] = useState<string | null>(null)
   const [doctorId, setDoctorId] = useState("")
   const [roomId, setRoomId] = useState("")
   const [therapistId, setTherapistId] = useState("")
@@ -106,7 +108,6 @@ export function BookAppointmentDialog({
   }, [open, initialSlot])
 
   const proc = procedures.find((p) => p.id === procedureId)!
-  const end = addMinutes(start, proc.duration)
   const branchDoctors = staff.filter((s) => s.branchId === branchId && s.role === "doctor")
   const capableDoctors = branchDoctors.filter((d) => d.procedures?.includes(procedureId))
   const doctorOptions = capableDoctors.length ? capableDoctors : branchDoctors
@@ -125,8 +126,11 @@ export function BookAppointmentDialog({
   }
   // The room staff picked, or else the first one free at that time.
   const roomAt = (t: string) => (roomOptions.find((r) => r.id === roomId) ?? roomOptions.find((r) => roomFree(r.id, t)) ?? roomOptions[0])?.id ?? ""
-  const effectiveRoom = roomAt(start)
   const conflictsAt = (t: string) => conflictsIn(roomAt(t), t)
+  const isFree = (t: string) => !(date === TODAY && t < NOW_TIME) && !Object.values(conflictsAt(t)).some(Boolean)
+  const start = pickedStart ?? ((open && SLOTS.find(isFree)) || "15:00")
+  const end = addMinutes(start, proc.duration)
+  const effectiveRoom = roomAt(start)
   const conflicts = conflictsAt(start)
   const hasConflict = Object.values(conflicts).some(Boolean)
   const period = PERIODS.find((p) => (periodTab ? p.label === periodTab : p.slots.includes(start))) ?? PERIODS[0]
@@ -159,6 +163,7 @@ export function BookAppointmentDialog({
     onBooked?.(appt)
     setPatientId(initialPatientId)
     setRoomId("")
+    setStart(null)
     setAllowOverlap(false)
     setOpen(false)
   }
@@ -248,14 +253,14 @@ export function BookAppointmentDialog({
                 searchable
                 value={procedureId}
                 onChange={(v) => v && setProcedureId(v)}
-                leftSection={<Dot color={CATEGORY_COLORS[categoryOf(procedureId)]} />}
+                leftSection={<Dot color={categoryColor(categoryOf(procedureId))} />}
                 data={procedures.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name }))}
                 comboboxProps={{ withinPortal: false, shadow: "md" }}
                 renderOption={({ option }) => {
                   const p = procedures.find((x) => x.id === option.value)!
                   return (
                     <div className="flex w-full items-center gap-2.5">
-                      <Dot color={CATEGORY_COLORS[categoryOf(p.id)]} />
+                      <Dot color={categoryColor(categoryOf(p.id))} />
                       <span className="min-w-0 flex-1 truncate">{p.name}</span>
                       <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                         {p.duration} min · {formatINR(p.price)}
@@ -271,6 +276,7 @@ export function BookAppointmentDialog({
               <div className="grid gap-2" role="group" aria-label="Doctor">
                 {doctorOptions.map((d) => {
                   const active = d.id === effectiveDoctor
+                  const hours = shiftOn(d, date, staffLeaves)
                   return (
                     <button
                       key={d.id}
@@ -283,6 +289,7 @@ export function BookAppointmentDialog({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium">{d.name}</span>
                         <span className="block truncate text-xs text-muted-foreground">{d.speciality}</span>
+                        <span className={cn("block truncate text-xs", hours.shift ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300")}>{hours.shift ? shiftText(hours.shift) : `Not working: ${hours.reason.toLowerCase()}`}</span>
                       </span>
                       {active && <CircleCheck className="size-4 shrink-0 text-primary" />}
                     </button>
@@ -373,7 +380,7 @@ export function BookAppointmentDialog({
               <div className="grid min-h-43 grid-cols-4 content-start gap-1.5" role="group" aria-label="Start time">
                 {periodSlots.map(({ time, past, busy }) => {
                   const active = time === start
-                  const note = busy ? "busy" : past ? "already passed" : "free"
+                  const note = busy ? "not free" : past ? "already passed" : "free"
                   return (
                     <button
                       key={time}
@@ -402,7 +409,7 @@ export function BookAppointmentDialog({
                   <span className="size-2.5 rounded-sm border bg-card" /> Free
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" /> Busy
+                  <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" /> Not free
                 </span>
               </p>
             </section>
@@ -411,14 +418,14 @@ export function BookAppointmentDialog({
               {hasConflict ? (
                 <div className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
                   <p className="flex items-center gap-2 text-sm font-semibold">
-                    <CircleAlert className="size-4 text-amber-600" /> This time overlaps
+                    <CircleAlert className="size-4 text-amber-600" /> This time is not free
                   </p>
                   <ul className="list-disc space-y-0.5 pl-6">
                     {describeConflicts(conflicts, { doctorId: effectiveDoctor, therapistId: effectiveTherapist }).map((c) => (
                       <li key={c}>{c}</li>
                     ))}
                   </ul>
-                  <MantineCheckbox size="xs" color="yellow.8" checked={allowOverlap} onChange={(e) => setAllowOverlap(e.currentTarget.checked)} label="Book anyway and mark it as an overlap" />
+                  <MantineCheckbox size="xs" color="yellow.8" checked={allowOverlap} onChange={(e) => setAllowOverlap(e.currentTarget.checked)} label="Book this time anyway" />
                 </div>
               ) : (
                 <p className="flex items-center gap-2 rounded-lg border border-emerald-600/30 bg-emerald-500/10 p-3 text-xs">

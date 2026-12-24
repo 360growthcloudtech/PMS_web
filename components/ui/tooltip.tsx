@@ -53,4 +53,19 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }
+/** Says what a button does when the pointer rests on it, or it is reached by keyboard. */
+function Tip({ label, side, children }: { label: React.ReactNode; side?: "top" | "right" | "bottom" | "left"; children: React.ReactElement }) {
+  return (
+    <Tooltip>
+      {/* A closing dialog hands focus back to its button; that should not bring the tip up. */}
+      <TooltipTrigger asChild onFocus={(e) => !e.currentTarget.matches(":focus-visible") && e.preventDefault()}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side={side} sideOffset={4} collisionPadding={12} className="z-[400]">
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export { Tip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

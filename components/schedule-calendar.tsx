@@ -9,6 +9,7 @@ import { AppointmentPopover } from "@/components/appointment-popover"
 import { useAppointments } from "@/components/appointment-store"
 import { BlockCalendarDialog } from "@/components/block-calendar-dialog"
 import { ScheduleAgenda } from "@/components/schedule-agenda"
+import { saveCalendar, useClinicSettings, type CalendarSettings } from "@/components/use-clinic-settings"
 import { isMovable, moveProblem, useMoveAppointment, type MoveTarget } from "@/components/use-move-appointment"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,12 +25,12 @@ import {
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { addDays, branchName, getPatient, getProcedure, NOW_TIME, patientName, procedures, rooms, staffName, TODAY } from "@/lib/data"
-import { branchTeam, CATEGORY_COLORS, categoryOf } from "@/lib/calendar-colors"
+import { branchTeam, categoryColor, categoryColors, categoryOf } from "@/lib/calendar-colors"
 import { addMinutes, dayDiff, toMinutes } from "@/lib/data/seed"
 import { ROOM_STATE_COLORS, roomStatusNow } from "@/lib/rooms"
 import { formatDate, formatDateShort, formatTime, weekday } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Appointment, AppointmentStatus, CalendarBlock, ProcedureCategory } from "@/lib/types"
+import type { Appointment, AppointmentStatus, CalendarBlock } from "@/lib/types"
 
 export type CalendarView = "day" | "week" | "month"
 type ResourceMode = "both" | "doctor" | "room" | "therapist"
@@ -48,15 +49,6 @@ const START = toMinutes(OPEN)
 const END = toMinutes("20:00")
 const ALL = "all"
 const INACTIVE: AppointmentStatus[] = ["Cancelled", "No Show"]
-
-export const CATEGORY_STYLES: Record<ProcedureCategory | "Consultation", string> = {
-  Consultation: "border-l-slate-500 bg-slate-500/12",
-  Hair: "border-l-amber-500 bg-amber-500/15",
-  Aesthetic: "border-l-rose-500 bg-rose-500/12",
-  Skin: "border-l-sky-500 bg-sky-500/12",
-  Laser: "border-l-violet-500 bg-violet-500/12",
-  Wellness: "border-l-emerald-500 bg-emerald-500/12",
-}
 
 const STATUS_COLORS: Record<AppointmentStatus, string> = {
   Booked: "#94a3b8",
@@ -110,15 +102,18 @@ function layoutLanes(items: Appointment[]) {
   return placed
 }
 
+/** First day of the seven shown with `date`: its Monday, or counted in weeks from today. */
+const weekFrom = (date: string, first: CalendarSettings["firstDay"]) => (first === "monday" ? weekStart(date) : addDays(TODAY, Math.floor(dayjs(date).diff(dayjs(TODAY), "day") / 7) * 7))
+
 export function weekStart(date: string) {
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay()
   return addDays(date, -((dow + 6) % 7))
 }
 
-function periodOf(view: CalendarView, date: string) {
+function periodOf(view: CalendarView, date: string, firstDay: CalendarSettings["firstDay"]) {
   if (view === "day") return { from: date, to: date, label: `${weekday(date)}, ${formatDate(date)}` }
   if (view === "week") {
-    const from = weekStart(date)
+    const from = weekFrom(date, firstDay)
     const to = addDays(from, 6)
     const sameMonth = from.slice(0, 7) === to.slice(0, 7)
     return { from, to, label: `${sameMonth ? Number(from.slice(8)) : formatDateShort(from)} – ${formatDate(to)}` }
@@ -571,7 +566,7 @@ export function ScheduleCalendar({
   const { blocks: allBlocks, removeBlock } = useAppointments()
   const [colorMode, setColorMode] = useState<ColorMode>(ownDoctorId ? "category" : "doctor")
   const [resource, setResource] = useState<ResourceMode>("both")
-  const [slot, setSlot] = useState(15)
+  const { firstDay, slot } = useClinicSettings().calendar
   const [showCancelled, setShowCancelled] = useState(true)
   const [showAgenda, setShowAgenda] = useState(true)
   // null = follow the screen size: open on desktop, closed on small screens.
@@ -588,7 +583,7 @@ export function ScheduleCalendar({
   const staffId = ownDoctorId ?? (team.some((s) => s.id === staffFilter) ? staffFilter : ALL)
   const branchRooms = useMemo(() => rooms.filter((r) => r.branchId === branchId), [branchId])
   const roomId = !ownDoctorId && branchRooms.some((r) => r.id === roomFilter) ? roomFilter : ALL
-  const { from, to, label } = periodOf(view, date)
+  const { from, to, label } = periodOf(view, date, firstDay)
 
   // Everything except the staff filter, so the staff counts stay comparable.
   const base = useMemo(
@@ -609,12 +604,12 @@ export function ScheduleCalendar({
 
   const staffColor = (id?: string) => team.find((s) => s.id === id)?.color ?? "#64748b"
   const colorOf = (a: Appointment) =>
-    colorMode === "status" ? STATUS_COLORS[a.status] : colorMode === "category" ? CATEGORY_COLORS[categoryOf(a.procedureId)] : staffColor(a.doctorId)
+    colorMode === "status" ? STATUS_COLORS[a.status] : colorMode === "category" ? categoryColor(categoryOf(a.procedureId)) : staffColor(a.doctorId)
 
   const columns = useMemo<CalendarColumn[]>(() => {
     if (view === "week") {
       return Array.from({ length: 7 }, (_, i) => {
-        const d = addDays(weekStart(date), i)
+        const d = addDays(from, i)
         return {
           key: d,
           title: `${weekday(d)} ${formatDateShort(d)}`.toUpperCase(),
@@ -658,7 +653,7 @@ export function ScheduleCalendar({
         doctorId: s.role === "doctor" ? s.id : undefined,
         therapistId: s.role === "therapist" ? s.id : undefined,
       }))
-  }, [view, date, visible, blocks, resource, ownDoctorId, branchRooms, roomId, team, staffId])
+  }, [view, date, from, visible, blocks, resource, ownDoctorId, branchRooms, roomId, team, staffId])
 
   const go = (dir: 1 | -1) => onDateChange(view === "month" ? dayjs(date).add(dir, "month").format("YYYY-MM-DD") : addDays(date, dir * (view === "week" ? 7 : 1)))
   const togglePanel = () => setPanel((p) => !(p ?? window.matchMedia("(min-width: 1024px)").matches))
@@ -740,8 +735,14 @@ export function ScheduleCalendar({
                 </>
               )}
               <DropdownMenuSeparator />
+              <DropdownMenuLabel>Week starts on</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={firstDay} onValueChange={(v) => saveCalendar({ firstDay: v as CalendarSettings["firstDay"] })}>
+                <DropdownMenuRadioItem value="monday">Monday</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="today">Today</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
               <DropdownMenuLabel>Time slots</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={String(slot)} onValueChange={(v) => setSlot(Number(v))}>
+              <DropdownMenuRadioGroup value={String(slot)} onValueChange={(v) => saveCalendar({ slot: Number(v) })}>
                 <DropdownMenuRadioItem value="15">15 minutes</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="30">30 minutes</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
@@ -829,7 +830,7 @@ export function ScheduleCalendar({
                 <FilterRow
                   key={p.id}
                   label={p.name}
-                  color={CATEGORY_COLORS[categoryOf(p.id)]}
+                  color={categoryColor(categoryOf(p.id))}
                   active={procedureFilter === p.id}
                   onClick={() => setProcedureFilter(p.id)}
                 />
@@ -840,7 +841,7 @@ export function ScheduleCalendar({
             // Keep an active filter visible, so a short calendar is never a mystery.
             procedureFilter !== ALL && (
               <div className="shrink-0 pb-2">
-                <FilterRow label={getProcedure(procedureFilter)?.name ?? ""} color={CATEGORY_COLORS[categoryOf(procedureFilter)]} count="Clear" active onClick={() => setProcedureFilter(ALL)} />
+                <FilterRow label={getProcedure(procedureFilter)?.name ?? ""} color={categoryColor(categoryOf(procedureFilter))} count="Clear" active onClick={() => setProcedureFilter(ALL)} />
               </div>
             )
           )}
@@ -886,7 +887,7 @@ export function ScheduleCalendar({
 
       {colorMode !== "doctor" && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
-          {Object.entries(colorMode === "status" ? STATUS_COLORS : CATEGORY_COLORS).map(([name, color]) => (
+          {Object.entries(colorMode === "status" ? STATUS_COLORS : categoryColors()).map(([name, color]) => (
             <span key={name} className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />
               {name}

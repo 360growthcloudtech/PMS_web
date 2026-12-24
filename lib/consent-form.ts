@@ -1,4 +1,6 @@
-import type { Consent, Procedure } from "@/lib/types"
+import { procedures } from "@/lib/data/master"
+import { fillText } from "@/lib/placeholders"
+import type { Consent, ConsentSection, ConsentWording, Procedure } from "@/lib/types"
 
 // Sample wording for the demo. A doctor and a lawyer must approve it before real use.
 
@@ -96,7 +98,7 @@ const BY_PROCEDURE: Record<string, keyof typeof KINDS> = {
   "PR-10": "surgery",
   "PR-16": "drip",
 }
-const BY_CATEGORY: Record<Procedure["category"], keyof typeof KINDS> = {
+const BY_CATEGORY: Record<string, keyof typeof KINDS> = {
   Hair: "injection",
   Aesthetic: "injection",
   Skin: "skin",
@@ -104,11 +106,9 @@ const BY_CATEGORY: Record<Procedure["category"], keyof typeof KINDS> = {
   Wellness: "drip",
 }
 
-export const formFor = (p: Procedure): Kind => KINDS[BY_PROCEDURE[p.id] ?? BY_CATEGORY[p.category]]
-
 export const needsConsent = (p: Procedure) => p.active && p.roomType !== "Consultation"
 
-export const DECLARATION: Lines = {
+const DECLARATION: Lines = {
   en: [
     "The procedure, its expected result, its risks and the other options were explained to me in a language I understand.",
     "I know that results differ from person to person and are not guaranteed.",
@@ -125,7 +125,6 @@ export const DECLARATION: Lines = {
 
 export const FORM_TEXT = {
   en: {
-    title: "Consent form",
     about: "What will be done",
     risks: "Possible risks",
     care: "After the procedure",
@@ -149,7 +148,6 @@ export const FORM_TEXT = {
     data: "My data is used only for my care and as the Digital Personal Data Protection Act, 2023 allows.",
   },
   hi: {
-    title: "सहमति पत्र",
     about: "क्या किया जाएगा",
     risks: "संभावित जोखिम",
     care: "प्रक्रिया के बाद",
@@ -173,3 +171,99 @@ export const FORM_TEXT = {
     data: "मेरी जानकारी सिर्फ़ मेरे इलाज के लिए और डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अनुसार इस्तेमाल होगी।",
   },
 } satisfies Record<FormLanguage, Record<string, string>>
+
+export interface ConsentTemplate extends ConsentWording {
+  id: string
+  name: string
+  /** Treatments this form is for. The overall form has none: it covers whatever is left. */
+  procedureIds: string[]
+}
+
+export const OVERALL_ID = "CF-ALL"
+
+export const NEW_TITLE: Text = { en: "Consent form: {treatment}", hi: "सहमति पत्र: {treatment}" }
+
+const each = (make: (l: FormLanguage) => string): Text => ({ en: make("en"), hi: make("hi") })
+const section = (key: "about" | "risks" | "care" | "declaration", body: Text): ConsentSection => ({ id: key, heading: each((l) => FORM_TEXT[l][key]), body })
+const bullets = (lines: Lines) => each((l) => `<ul>${lines[l].map((x) => `<li><p>${x}</p></li>`).join("")}</ul>`)
+const wordingOf = ({ about, risks, care }: Kind): ConsentWording => ({
+  title: NEW_TITLE,
+  sections: [section("about", each((l) => `<p>${about[l]}</p>`)), section("risks", bullets(risks)), section("care", bullets(care)), section("declaration", bullets(DECLARATION))],
+})
+
+const kindOf = (p: Procedure) => BY_PROCEDURE[p.id] ?? BY_CATEGORY[p.category]
+const NAMES: Record<keyof typeof KINDS, string> = { injection: "Injections & fillers", surgery: "Minor surgery", skin: "Peels & facials", laser: "Laser treatments", drip: "IV drips" }
+
+export const CONSENT_TEMPLATES: ConsentTemplate[] = [
+  {
+    id: OVERALL_ID,
+    name: "Overall consent",
+    procedureIds: [],
+    ...wordingOf({
+      about: {
+        en: "I agree to be examined and treated at this clinic. The doctor will explain each treatment to me before it starts.",
+        hi: "मैं इस क्लिनिक में जाँच और इलाज के लिए सहमत हूँ। हर इलाज शुरू होने से पहले डॉक्टर मुझे उसके बारे में बताएँगे।",
+      },
+      risks: {
+        en: ["Pain, redness, swelling or bruising for a few days", "Infection or allergic reaction", "Uneven result, or a need for more sessions", "Rarely, scarring or a lasting change in skin colour"],
+        hi: ["कुछ दिन दर्द, लाली, सूजन या नील", "संक्रमण या एलर्जी", "असमान नतीजा, या और सत्रों की ज़रूरत", "बहुत कम मामलों में निशान या त्वचा के रंग में स्थायी बदलाव"],
+      },
+      care: {
+        en: ["Follow the instructions given after each treatment", "Call the clinic at once if anything feels wrong"],
+        hi: ["हर इलाज के बाद दी गई सलाह मानें", "कुछ भी ठीक न लगे तो तुरंत क्लिनिक को फ़ोन करें"],
+      },
+    }),
+  },
+  ...(Object.keys(KINDS) as (keyof typeof KINDS)[]).map((k) => ({
+    id: `CF-${k}`,
+    name: NAMES[k],
+    procedureIds: procedures.filter((p) => p.roomType !== "Consultation" && kindOf(p) === k).map((p) => p.id),
+    ...wordingOf(KINDS[k]),
+  })),
+]
+
+export type ConsentUse = "treatment" | "overall"
+
+/** The form a patient signs for a treatment. */
+export function formFor(procedureId: string, forms: ConsentTemplate[], use: ConsentUse) {
+  const overall = forms.find((f) => f.id === OVERALL_ID)!
+  return use === "overall" ? overall : (forms.find((f) => f.procedureIds.includes(procedureId)) ?? overall)
+}
+
+/** Whether the rich text has any words in it. */
+export const hasText = (html: string) => !!html.replace(/<[^>]*>|&nbsp;/g, "").trim()
+
+export const CONSENT_PLACEHOLDERS = [
+  { key: "treatment", label: "Treatment" },
+  { key: "patient", label: "Patient name" },
+  { key: "doctor", label: "Doctor" },
+  { key: "clinic", label: "Clinic" },
+]
+
+const BLANK = "____________"
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+/** The form for one patient: names filled in, with a line to write on where one is not known. */
+export function fillWording(form: ConsentWording, values: Record<string, string | undefined>): ConsentWording {
+  const safe = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v && escapeHtml(v)]))
+  return {
+    title: each((l) => fillText(form.title[l], values, BLANK)),
+    sections: form.sections.map((s) => ({ id: s.id, heading: each((l) => fillText(s.heading[l], values, BLANK)), body: each((l) => fillText(s.body[l], safe, BLANK)) })),
+  }
+}
+
+/** The form in one language; parts not translated yet show in English. */
+export const inLanguage = (form: ConsentWording, l: FormLanguage) => ({
+  title: form.title[l].trim() || form.title.en,
+  sections: form.sections.map((s) => ({ id: s.id, heading: s.heading[l].trim() || s.heading.en, body: hasText(s.body[l]) ? s.body[l] : s.body.en })).filter((s) => s.heading || hasText(s.body)),
+})
+
+/** Top of every consent form. */
+export interface Letterhead {
+  logo: "full" | "symbol" | "custom" | "none"
+  /** Uploaded picture, as a data URL. */
+  picture?: string
+  logoSize: "small" | "medium" | "large"
+  address: string
+}
+export const LETTERHEAD: Letterhead = { logo: "full", logoSize: "medium", address: "{clinic}\n{address}\n{phone}" }

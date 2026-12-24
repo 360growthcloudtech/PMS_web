@@ -50,6 +50,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { addDays, appointments, invoices, ORGANISATION, procedures, staff, sumInvoices, TODAY } from "@/lib/data"
 import { formatINRCompact, ROLE_LABELS } from "@/lib/format"
+import { hoursSummary } from "@/lib/schedule"
 import type { Branch, BranchHours, Procedure, Room, RoomType, Staff } from "@/lib/types"
 
 const DAYS: BranchHours["day"][] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -498,7 +499,7 @@ function StaffTab({ b }: { b: Branch }) {
       { field: "name", cellRenderer: PersonCell, minWidth: 220 },
       { field: "role", valueFormatter: (p) => ROLE_LABELS[p.value], maxWidth: 160 },
       { field: "speciality", minWidth: 200 },
-      { field: "timings", headerName: "Timings", valueFormatter: (p) => p.value ?? "—" },
+      { headerName: "Timings", valueGetter: (p) => p.data && hoursSummary(p.data.hours).time },
       { field: "phone", minWidth: 150 },
       { field: "status", cellRenderer: StatusCell, maxWidth: 130 },
     ],

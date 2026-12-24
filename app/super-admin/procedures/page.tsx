@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
-import { ProceduresModule } from "@/components/modules/admin/procedures"
+import { PricingModule } from "@/components/modules/admin/pricing"
 
-export const metadata: Metadata = { title: "Procedures" }
+export const metadata: Metadata = { title: "Pricing catalog" }
 
 export default function Page() {
-  return <ProceduresModule />
+  return <PricingModule />
 }

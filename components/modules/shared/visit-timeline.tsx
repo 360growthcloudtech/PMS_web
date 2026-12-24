@@ -13,6 +13,7 @@ import { getRoom, procedureName, staffName } from "@/lib/data"
 import { toMinutes } from "@/lib/data/seed"
 import { formatDate, formatINR, formatTime, initials } from "@/lib/format"
 import type { Appointment, ClinicalPhoto, Invoice, RecordKind, VisitRecord } from "@/lib/types"
+import { Tip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /** Records and bills of one visit, or of none when `appointment` is missing. */
@@ -194,18 +195,19 @@ function RecordBlock({ record, removable }: { record: VisitRecord; removable: bo
         <RecordView record={record} />
       </div>
       {removable && (
-        <button
-          type="button"
-          aria-label={`Remove ${label.toLowerCase()}`}
-          title="Remove"
-          onClick={() => {
-            const undo = removeRecord(record)
-            toast(`${label} removed`, { action: { label: "Undo", onClick: undo } })
-          }}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-3.5" />
-        </button>
+        <Tip label={`Remove this ${label.toLowerCase()}`}>
+          <button
+            type="button"
+            aria-label={`Remove ${label.toLowerCase()}`}
+            onClick={() => {
+              const undo = removeRecord(record)
+              toast(`${label} removed`, { action: { label: "Undo", onClick: undo } })
+            }}
+            className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="size-3.5" />
+          </button>
+        </Tip>
       )}
     </section>
   )

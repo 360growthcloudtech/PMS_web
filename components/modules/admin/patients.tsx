@@ -11,6 +11,7 @@ import { dateFormatter, inrFormatter, PATIENT_GRID, PatientCell, StatusCell, Tag
 import { matchesFilters, NO_FILTERS, PatientActiveFilters, PatientDateFilter, PatientFilterSheet } from "@/components/patient-filters"
 import { RegisterPatientDialog } from "@/components/register-patient-dialog"
 import { SelfRegistrationDialog } from "@/components/self-registration-dialog"
+import { Tip } from "@/components/ui/tooltip"
 import { usePatients } from "@/components/use-patients"
 import { addDays, branchName, inBranch, TODAY } from "@/lib/data"
 import { formatINRCompact, formatNumber } from "@/lib/format"
@@ -68,15 +69,16 @@ export function PatientsModule({ base }: { base: string }) {
         cellRenderer: ({ data }: ICellRendererParams<Patient>) =>
           data && (
             <div className="flex h-full items-center">
-              <Link
-                href={`${base}/patients/${data.id}`}
-                prefetch={false}
-                title="View profile"
-                aria-label={`View ${data.name}`}
-                className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary transition-colors outline-none hover:bg-primary hover:text-primary-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                <Eye className="size-4" />
-              </Link>
+              <Tip label="View profile" side="left">
+                <Link
+                  href={`${base}/patients/${data.id}`}
+                  prefetch={false}
+                  aria-label={`View ${data.name}`}
+                  className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary transition-colors outline-none hover:bg-primary hover:text-primary-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <Eye className="size-4" />
+                </Link>
+              </Tip>
             </div>
           ),
       },

@@ -6,25 +6,29 @@ import {
   ClipboardCheck,
   ClipboardList,
   DatabaseZap,
+  FileSignature,
   FileText,
   Gift,
+  HardDrive,
   HeartPulse,
   LayoutDashboard,
+  MailCheck,
   MessageCircle,
+  MessageSquareText,
   MessagesSquare,
   Package,
   Pill,
   Receipt,
   ShieldCheck,
-  Sparkles,
   Star,
   Stethoscope,
+  Tags,
   TrendingUp,
-  UserCheck,
   UserRound,
   Users,
   Boxes,
   Building,
+  Wrench,
   type LucideIcon,
 } from "lucide-react"
 import type { PortalKey } from "@/lib/types"
@@ -36,6 +40,8 @@ export interface NavItem {
   badge?: string
   /** Show a dot while the clinic has sent something unread. */
   chat?: boolean
+  /** Pages listed in the second sidebar; `href` is then the first of them. */
+  children?: NavItem[]
 }
 
 export interface NavGroup {
@@ -75,10 +81,20 @@ const adminOperations = (base: string): NavGroup[] => [
   {
     label: "Clinic",
     items: [
-      { title: "Procedures", href: `${base}/procedures`, icon: Sparkles },
-      { title: "Staff & doctors", href: `${base}/staff`, icon: Stethoscope },
-      { title: "Attendance", href: `${base}/attendance`, icon: UserCheck },
       { title: "Inventory", href: `${base}/inventory`, icon: Boxes },
+      {
+        title: "Utility",
+        href: `${base}/staff`,
+        icon: Wrench,
+        children: [
+          { title: "Practice staff", href: `${base}/staff`, icon: Stethoscope },
+          { title: "Pricing catalog", href: `${base}/procedures`, icon: Tags },
+          { title: "Consent forms", href: `${base}/consent-forms`, icon: FileSignature },
+          { title: "Chat templates", href: `${base}/chat-templates`, icon: MessageSquareText },
+          { title: "Bill & email", href: `${base}/bill-template`, icon: MailCheck },
+          { title: "Storage", href: `${base}/storage`, icon: HardDrive },
+        ],
+      },
     ],
   },
   {
@@ -159,3 +175,6 @@ export const PORTALS: Record<PortalKey, PortalConfig> = {
     ],
   },
 }
+
+/** Every page of a portal, with second-sidebar pages in place of the item that opens them. */
+export const pagesOf = (portal: PortalConfig) => portal.nav.flatMap((g) => g.items.flatMap((i) => i.children ?? [i]))

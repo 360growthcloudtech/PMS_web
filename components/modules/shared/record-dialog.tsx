@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { addRecord } from "@/components/use-clinic-records"
-import { getProcedure, procedureName, procedures, staffName, TODAY } from "@/lib/data"
+import { getProcedure, inventory, procedureName, procedures, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR } from "@/lib/format"
 import type { Appointment, Patient, Prescription, RecordBody, RecordKind } from "@/lib/types"
 
@@ -38,10 +38,12 @@ const NOTE_FIELDS = [
 ]
 const LAB_TESTS = ["CBC", "Thyroid profile", "Vitamin D", "Vitamin B12", "Serum ferritin", "HbA1c", "Liver function test", "Lipid profile", "Hormone panel", "Skin biopsy", "Fungal scraping (KOH)"]
 const MEDICINES = ["Adapalene 0.1% Gel", "Minoxidil 5% Solution", "Doxycycline 100mg", "Biotin 10mg", "Broad-spectrum Sunscreen SPF 50", "Ceramide Moisturiser", "Ketoconazole 2% Shampoo", "Vitamin D3 60K"]
+/** Items our doctors prescribe, as marked in Inventory, join the usual names. */
+const medicineNames = () => [...new Set([...MEDICINES, ...inventory.filter((i) => i.drug?.prescribe).map((i) => i.name)])]
 const FREQUENCIES = ["Once daily", "Twice daily", "Three times daily", "Once at night", "Once weekly", "When needed"]
 
 const inDialog = { withinPortal: false, shadow: "md" as const }
-const procedureOptions = procedures.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name }))
+const procedureOptions = () => procedures.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name }))
 const NEW_MEDICINE = { name: "", dosage: "", frequency: "", duration: "" }
 
 interface FormProps {
@@ -96,6 +98,12 @@ function PrescriptionForm({ onChange, patientId, doctorId, initial }: FormProps 
     )
   }
   const setMed = (i: number, patch: Partial<typeof NEW_MEDICINE>) => set({ medicines: rx.medicines.map((m, x) => (x === i ? { ...m, ...patch } : m)) })
+  const setName = (i: number, name: string) => {
+    // How to use it, if Inventory says so, goes into the advice once.
+    const how = inventory.find((x) => x.name === name && x.drug?.instructions)?.drug?.instructions
+    const line = how && `${name}: ${how}`
+    set({ medicines: rx.medicines.map((m, x) => (x === i ? { ...m, name } : m)), ...(line && !rx.advice.includes(line) && { advice: [rx.advice.trim(), line].filter(Boolean).join("\n") }) })
+  }
   return (
     <div className="space-y-3">
       <TextInput size="sm" label="Diagnosis" required placeholder="e.g. Androgenetic alopecia" value={rx.diagnosis} onChange={(e) => set({ diagnosis: e.currentTarget.value })} />
@@ -105,7 +113,7 @@ function PrescriptionForm({ onChange, patientId, doctorId, initial }: FormProps 
         </p>
         {rx.medicines.map((m, i) => (
           <div key={i} className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/30 p-2 sm:grid-cols-[2fr_1fr_1.4fr_1fr_auto]">
-            <Autocomplete size="xs" aria-label="Medicine" placeholder="Medicine" data={MEDICINES} value={m.name} onChange={(v) => setMed(i, { name: v })} comboboxProps={inDialog} />
+            <Autocomplete size="xs" aria-label="Medicine" placeholder="Medicine" data={medicineNames()} value={m.name} onChange={(v) => setName(i, v)} comboboxProps={inDialog} />
             <TextInput size="xs" aria-label="Dosage" placeholder="Dosage" value={m.dosage} onChange={(e) => setMed(i, { dosage: e.currentTarget.value })} />
             <Autocomplete size="xs" aria-label="Frequency" placeholder="Frequency" data={FREQUENCIES} value={m.frequency} onChange={(v) => setMed(i, { frequency: v })} comboboxProps={inDialog} />
             <TextInput size="xs" aria-label="Duration" placeholder="Duration" value={m.duration} onChange={(e) => setMed(i, { duration: e.currentTarget.value })} />
@@ -198,7 +206,7 @@ function PlanForm({ onChange }: FormProps) {
   const total = items.reduce((s, i) => s + i.sessions * (getProcedure(i.procedureId)?.price ?? 0), 0)
   return (
     <div className="space-y-3">
-      <Select size="sm" label="Add procedures" placeholder="Choose a procedure" searchable value={null} data={procedureOptions.filter((o) => !items.some((i) => i.procedureId === o.value))} onChange={(v) => v && set([...items, { procedureId: v, sessions: 1 }], note)} comboboxProps={inDialog} />
+      <Select size="sm" label="Add procedures" placeholder="Choose a procedure" searchable value={null} data={procedureOptions().filter((o) => !items.some((i) => i.procedureId === o.value))} onChange={(v) => v && set([...items, { procedureId: v, sessions: 1 }], note)} comboboxProps={inDialog} />
       {items.map((i) => (
         <div key={i.procedureId} className="flex items-center gap-3 rounded-lg border px-3 py-2 text-[13px]">
           <span className="min-w-0 flex-1 truncate font-medium">{procedureName(i.procedureId)}</span>
@@ -225,7 +233,7 @@ function ProceduresForm({ onChange }: FormProps) {
   }
   return (
     <div className="space-y-3">
-      <MultiSelect size="sm" label="Procedures done" required description="These are added to the visit's bill for you." placeholder={ids.length ? "" : "Choose procedures"} searchable data={procedureOptions} value={ids} onChange={(v) => set(v, note)} comboboxProps={inDialog} />
+      <MultiSelect size="sm" label="Procedures done" required description="These are added to the visit's bill for you." placeholder={ids.length ? "" : "Choose procedures"} searchable data={procedureOptions()} value={ids} onChange={(v) => set(v, note)} comboboxProps={inDialog} />
       <Textarea size="sm" label="Notes" placeholder="Settings, area treated, response…" autosize minRows={2} value={note} onChange={(e) => set(ids, e.currentTarget.value)} />
     </div>
   )

@@ -15,10 +15,10 @@ import { addDays, branches, CURRENT_USERS, getBranch, NOW_TIME, patientPackages,
 import { addMinutes } from "@/lib/data/seed"
 import { formatDate, formatINR, formatTime, initials, weekday } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { ProcedureCategory, Staff } from "@/lib/types"
+import { categoriesOf } from "@/lib/categories"
+import type { Staff } from "@/lib/types"
 
 const PATIENT_ID = CURRENT_USERS.patient.id
-const CATEGORIES: ("All" | ProcedureCategory)[] = ["All", "Skin", "Hair", "Aesthetic", "Laser", "Wellness"]
 const SLOT_TIMES = Array.from({ length: 37 }, (_, i) => addMinutes("10:00", i * 15)).filter((t) => t <= "18:45")
 const PERIODS = [
   { label: "Morning", icon: Sunrise, test: (t: string) => t < "12:00" },
@@ -39,7 +39,7 @@ function dayLabel(date: string) {
 export function BookingFlow() {
   const { addAppointment, findConflicts } = useAppointments()
   const [branchId, setBranchId] = useState("BR-MUM")
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All")
+  const [category, setCategory] = useState("All")
   const [procedureId, setProcedureId] = useState("PR-09")
   const [doctorId, setDoctorId] = useState("")
   const [date, setDate] = useState(TODAY)
@@ -59,7 +59,7 @@ export function BookingFlow() {
       (t) => {
         if (day === TODAY && t <= NOW_TIME) return false
         const conflicts = findConflicts({ branchId, date: day, start: t, end: addMinutes(t, proc.duration), roomId: "", doctorId: docId })
-        return !conflicts.doctor && !conflicts.block
+        return !conflicts.doctor && !conflicts.block && !conflicts.offDuty
       }
     )
   const nextAvailable = (docId: string) => {
@@ -106,7 +106,7 @@ export function BookingFlow() {
       <Card>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            {CATEGORIES.map((c) => (
+            {["All", ...categoriesOf(procedures).filter((c) => procedures.some((p) => p.active && p.category === c))].map((c) => (
               <button
                 key={c}
                 onClick={() => {

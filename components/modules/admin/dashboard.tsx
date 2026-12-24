@@ -40,6 +40,7 @@ import {
 } from "@/lib/data"
 import { formatDate, formatINR, formatINRCompact, formatPercent, formatTime } from "@/lib/format"
 import type { AppointmentStatus } from "@/lib/types"
+import { availableStock, stockState } from "@/lib/stock"
 
 const LIVE: AppointmentStatus[] = ["Arrived", "Waiting", "In Session", "Completed"]
 
@@ -58,7 +59,7 @@ export function AdminDashboard({ base }: { base: string }) {
     const rangeInv = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= dateRange.from && i.date <= dateRange.to))
     const pendingAll = sumInvoices(inBranch(invoices, branch).filter((i) => i.date >= dateRange.from && i.date <= dateRange.to)).pending
     const newPatients = inBranch(patients, branch).filter((p) => p.registeredOn >= dateRange.from && p.registeredOn <= dateRange.to).length
-    const lowStock = inBranch(inventory, branch).filter((i) => i.stock <= i.reorderLevel)
+    const lowStock = inBranch(inventory, branch).filter((i) => stockState(i, TODAY) !== "In stock")
     const recentFeedback = inBranch(feedback, branch).filter((f) => f.date >= dateRange.from && f.date <= dateRange.to).slice(0, 4)
     const fbInRange = inBranch(feedback, branch).filter((f) => f.date >= dateRange.from && f.date <= dateRange.to)
     const avgRating = fbInRange.length ? fbInRange.reduce((s, f) => s + f.rating, 0) / fbInRange.length : 0
@@ -197,7 +198,7 @@ export function AdminDashboard({ base }: { base: string }) {
                 <div key={i.id + i.branchId} className="flex items-center justify-between text-sm">
                   <span className="truncate">{i.name}</span>
                   <span className="shrink-0 font-mono text-xs text-rose-600 dark:text-rose-400">
-                    {i.stock} / {i.reorderLevel} {i.unit}
+                    {availableStock(i, TODAY)} / {i.reorderLevel} {i.unit}
                   </span>
                 </div>
               ))}

@@ -49,10 +49,13 @@ export interface DataGridProps<T> {
   /** Fixed height in px. Use `autoHeight` for small tables instead. */
   height?: number
   autoHeight?: boolean
+  /** Take the height left in a flex column, so the page itself does not scroll. Small screens get most of the screen. */
+  fill?: boolean
   pageSize?: number
   searchPlaceholder?: string
   exportName?: string
   toolbar?: React.ReactNode
+  toolbarClassName?: string
   /** Extra row between the toolbar and the table, e.g. filter chips. */
   subToolbar?: React.ReactNode
   onRowClicked?: (row: T) => void
@@ -66,10 +69,12 @@ export function DataGrid<T>({
   columnDefs,
   height = 520,
   autoHeight,
+  fill,
   pageSize = 20,
   searchPlaceholder = "Search…",
   exportName,
   toolbar,
+  toolbarClassName,
   subToolbar,
   onRowClicked,
   gridOptions,
@@ -98,23 +103,24 @@ export function DataGrid<T>({
   const exportCsv = useCallback(() => {
     gridRef.current?.api.exportDataAsCsv({
       fileName: `${exportName ?? "export"}.csv`,
-      columnKeys: gridRef.current.api.getAllDisplayedColumns().filter((c) => c.getColId() !== "view"),
+      // Some columns are shown inside another cell but still belong in the file.
+      columnKeys: gridRef.current.api.getColumns()?.filter((c) => c.getColId() !== "view" && (c.isVisible() || c.getColDef().context?.exportHidden)),
     })
   }, [exportName])
 
   const handleRowClicked = useCallback(
     (e: RowClickedEvent<T>) => {
-      // A link inside the row navigates by itself.
-      if ((e.event?.target as Element | null)?.closest?.("a[href]")) return
+      // Links and buttons inside the row do their own thing.
+      if ((e.event?.target as Element | null)?.closest?.("a[href], button")) return
       if (e.data && onRowClicked) onRowClicked(e.data)
     },
     [onRowClicked]
   )
 
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div className={cn("flex flex-col gap-3", fill && "min-h-0 flex-1", className)}>
       {(!hideSearch || toolbar || exportName) && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={cn("flex flex-wrap items-center gap-2", toolbarClassName)}>
           {!hideSearch && (
             <div className="relative w-full max-w-xs">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -138,7 +144,7 @@ export function DataGrid<T>({
         </div>
       )}
       {subToolbar}
-      <div style={autoHeight ? undefined : { height }} className={cn(onRowClicked && "[&_.ag-row]:cursor-pointer")}>
+      <div style={autoHeight || fill ? undefined : { height }} className={cn(fill && "max-lg:h-[75dvh] lg:min-h-0 lg:flex-1", onRowClicked && "[&_.ag-row]:cursor-pointer")}>
         <AgGridReact<T>
           ref={gridRef}
           theme={gridTheme}

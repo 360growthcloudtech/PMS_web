@@ -1,16 +1,66 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Check, CheckCheck, MessagesSquare, SendHorizontal } from "lucide-react"
+import { Check, CheckCheck, MessageSquareText, MessagesSquare, SendHorizontal } from "lucide-react"
+import { useAppointments } from "@/components/appointment-store"
 import { Button } from "@/components/ui/button"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isSeen, markRead, sendMessage, unreadFor, useChat, type ChatMessage, type ChatSide } from "@/components/use-chat"
-import { staffName } from "@/lib/data"
+import { useClinicSettings } from "@/components/use-clinic-settings"
+import { CHAT_CATEGORIES, CHAT_PLACEHOLDERS, chatValues, type ChatTemplate } from "@/lib/chat-templates"
+import { getPatient, staffName } from "@/lib/data"
+import { fillText } from "@/lib/placeholders"
 import { cn } from "@/lib/utils"
 
-const QUICK_REPLIES: Record<ChatSide, string[]> = {
-  clinic: ["How are you feeling after the session?", "Please arrive 10 minutes early for your visit.", "Please call the clinic if it gets worse."],
-  patient: ["I want to change my appointment.", "I have a question about my medicines.", "I have some redness after the session."],
+const PATIENT_REPLIES = ["I want to change my appointment.", "I have a question about my medicines.", "I have some redness after the session."]
+
+/** Every template from Utility › Chat templates, to search and pick from. */
+function TemplatePicker({ templates, onPick }: { templates: ChatTemplate[]; onPick: (t: ChatTemplate) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="icon" className="size-9" aria-label="Use a chat template">
+          <MessageSquareText />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-80 p-0">
+        <Command>
+          <CommandInput placeholder="Search templates…" />
+          <CommandList>
+            <CommandEmpty>No template found.</CommandEmpty>
+            {CHAT_CATEGORIES.map((c) => {
+              const list = templates.filter((t) => t.category === c)
+              return (
+                list.length > 0 && (
+                  <CommandGroup key={c} heading={c}>
+                    {list.map((t) => (
+                      <CommandItem
+                        key={t.id}
+                        value={`${t.title} ${t.id}`}
+                        keywords={[t.text]}
+                        onSelect={() => {
+                          onPick(t)
+                          setOpen(false)
+                        }}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{t.title}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{t.text}</span>
+                        </span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                )
+              )
+            })}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 const timeFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" })
@@ -41,7 +91,10 @@ function Bubble({ message, side, seen, showName }: { message: ChatMessage; side:
 /** One patient's conversation with the clinic. Both portals show it, each from its own `side`. */
 export function ChatPanel({ patientId, side, authorId, title, note, className }: { patientId: string; side: ChatSide; authorId: string; title: string; note: string; className?: string }) {
   const chat = useChat()
+  const { chatTemplates } = useClinicSettings()
+  const { appointments } = useAppointments()
   const [text, setText] = useState("")
+  const field = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const messages = chat?.messages.filter((m) => m.patientId === patientId) ?? []
   const lastUnread = unreadFor(chat, side, patientId).at(-1)?.at
@@ -61,8 +114,17 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
 
   if (!chat) return <Skeleton className={cn("h-[34rem] rounded-xl", className)} />
 
+  const apply = (t: ChatTemplate) => {
+    setText(fillText(t.text, chatValues(getPatient(patientId), appointments)))
+    // After the list has closed and given its focus back.
+    setTimeout(() => field.current?.focus(), 50)
+  }
+  const quick = side === "patient" ? PATIENT_REPLIES.map((q) => ({ key: q, label: q, pick: () => setText(q) })) : chatTemplates.filter((t) => t.pinned).map((t) => ({ key: t.id, label: t.title, pick: () => apply(t) }))
+  // For example a visit date, for a patient with nothing booked.
+  const blanks = side === "clinic" ? CHAT_PLACEHOLDERS.filter((p) => text.includes(`{${p.key}}`)) : []
+
   const send = () => {
-    if (!text.trim()) return
+    if (!text.trim() || blanks.length) return
     sendMessage({ patientId, from: side, byId: authorId, text: text.trim() })
     setText("")
   }
@@ -105,15 +167,22 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
       >
         {!text && (
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_REPLIES[side].map((q) => (
-              <button key={q} type="button" onClick={() => setText(q)} className="rounded-full border px-2.5 py-1 text-left text-xs! text-muted-foreground outline-none hover:border-primary/50 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">
-                {q}
+            {quick.map((q) => (
+              <button key={q.key} type="button" onClick={q.pick} className="rounded-full border px-2.5 py-1 text-left text-xs! text-muted-foreground outline-none hover:border-primary/50 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">
+                {q.label}
               </button>
             ))}
           </div>
         )}
+        {blanks.length > 0 && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+            Fill in {blanks.map((b) => `{${b.key}}`).join(", ")} before sending. This patient has no upcoming visit to take {blanks.length > 1 ? "them" : "it"} from.
+          </p>
+        )}
         <div className="flex items-end gap-2">
+          {side === "clinic" && <TemplatePicker templates={chatTemplates} onPick={apply} />}
           <textarea
+            ref={field}
             aria-label="Message"
             placeholder="Type a message…"
             rows={1}
@@ -128,7 +197,7 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
             }}
             className="field-sizing-content max-h-32 min-h-9 flex-1 resize-none rounded-lg border bg-background px-3 py-2 text-[13px] leading-snug outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
-          <Button type="submit" className="h-9" disabled={!text.trim()}>
+          <Button type="submit" className="h-9" disabled={!text.trim() || blanks.length > 0}>
             <SendHorizontal /> Send
           </Button>
         </div>

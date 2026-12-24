@@ -1,6 +1,6 @@
 // Centralized data layer. Every portal imports from here, so swapping the
 // dummy data for real API calls later only touches this folder.
-import { MARKET_BUCKETS, type Appointment, type Invoice, type InvoiceItem, type MarketBucket, type PortalKey, type Zone } from "@/lib/types"
+import { MARKET_BUCKETS, type Appointment, type Invoice, type InvoiceItem, type MarketBucket, type PortalKey, type StaffLeave, type Zone } from "@/lib/types"
 import {
   appointments,
   attendance,
@@ -90,6 +90,22 @@ export function addDietChartRecord(d: (typeof dietCharts)[number]) {
     if (at >= 0) dietCharts.splice(at, 1)
   }
 }
+/** Adds or replaces a master record. Use the functions in components/use-clinic-setup, which also update open screens. */
+function put<T>(list: T[], item: T, same: (x: T) => boolean) {
+  const at = list.findIndex(same)
+  if (at >= 0) list[at] = item
+  else list.push(item)
+}
+export function putStaff(s: (typeof staff)[number]) {
+  put(staff, s, (x) => x.id === s.id)
+  staffMap.set(s.id, s)
+}
+export function putProcedure(p: (typeof procedures)[number]) {
+  put(procedures, p, (x) => x.id === p.id)
+  procedureMap.set(p.id, p)
+}
+export const putInventoryItem = (i: (typeof inventory)[number]) => put(inventory, i, (x) => x.id === i.id && x.branchId === i.branchId)
+export const staffLeaves: StaffLeave[] = []
 export const doctorOptions = (branchId: string) => staff.filter((s) => s.role === "doctor" && s.branchId === branchId).map((d) => ({ value: d.id, label: d.name }))
 export const getStaff = (id?: string) => (id ? staffMap.get(id) : undefined)
 export const getProcedure = (id: string) => procedureMap.get(id)

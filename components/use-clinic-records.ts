@@ -3,7 +3,6 @@
 import { useSyncExternalStore } from "react"
 import { updatePatient } from "@/components/use-patients"
 import { addDietChartRecord, addPackageRecord, getBranch, getPatient, getProcedure, invoices as seedInvoices, NOW_TIME, saveInvoiceRecord, TODAY } from "@/lib/data"
-import { GST_PCT } from "@/lib/bill"
 import { pad } from "@/lib/data/seed"
 import type { Consent, DietChart, Invoice, LoyaltyTxn, PatientPackage, PaymentMode, RecordBody, VisitRecord } from "@/lib/types"
 
@@ -96,8 +95,9 @@ export function createInvoice(draft: Omit<Invoice, "id" | "number" | "status" | 
 export function sellPackage(draft: Omit<PatientPackage, "id" | "usedSessions" | "purchasedOn">, doctorId: string) {
   addPackageRecord({ ...draft, id: crypto.randomUUID(), usedSessions: 0, purchasedOn: TODAY })
   const { patientId, branchId, name, amount } = draft
-  const gstAmount = Math.round((amount * GST_PCT) / 100)
-  const items: Invoice["items"] = [{ description: `Package: ${name}`, category: getProcedure(draft.procedureId)!.category, qty: 1, rate: amount, gst: GST_PCT }]
+  const { category, gst } = getProcedure(draft.procedureId)!
+  const gstAmount = Math.round((amount * gst) / 100)
+  const items: Invoice["items"] = [{ description: `Package: ${name}`, category, qty: 1, rate: amount, gst }]
   return createInvoice({ patientId, branchId, doctorId, items, subtotal: amount, discount: 0, gstAmount, loyaltyRedeemed: 0, total: amount + gstAmount, paid: 0, mode: "UPI" }, [])
 }
 

@@ -13,7 +13,8 @@ export type Role =
   | "pharmacist"
   | "receptionist"
 
-export type ProcedureCategory = "Hair" | "Aesthetic" | "Skin" | "Laser" | "Wellness"
+/** Hair, Skin… or one the clinic typed in; see `categoriesOf`. */
+export type ProcedureCategory = string
 
 export type Zone = "North" | "South" | "West" | "East"
 
@@ -67,6 +68,27 @@ export interface BranchHours {
   closed: boolean
 }
 
+/** How patients can be seen: at the clinic, by video, or either. */
+export type VisitMode = "clinic" | "video" | "both"
+
+export interface Shift {
+  start: string
+  end: string
+  /** In-clinic when missing. */
+  mode?: VisitMode
+}
+
+/** Monday first; null is a day off. */
+export type WeekHours = (Shift | null)[]
+
+export interface StaffLeave {
+  id: string
+  staffId: string
+  from: string
+  to: string
+  reason: string
+}
+
 export interface Staff {
   id: string
   name: string
@@ -78,8 +100,7 @@ export interface Staff {
   qualification?: string
   experience: number
   fee?: number
-  timings?: string
-  workingDays?: string
+  hours: WeekHours
   procedures?: string[]
   rating: number
   status: "Active" | "On Leave" | "Inactive"
@@ -131,6 +152,8 @@ export interface Procedure {
   consumables: { itemId: string; qty: number }[]
   gst: number
   active: boolean
+  /** For staff: what the price includes, who it suits. */
+  notes?: string
 }
 
 export interface Room {
@@ -186,7 +209,8 @@ export type PaymentMode = "Cash" | "Card" | "UPI" | "Package"
 
 export interface InvoiceItem {
   description: string
-  category: ProcedureCategory | "Consultation" | "Product"
+  /** A treatment category, "Consultation" or "Product". */
+  category: ProcedureCategory
   qty: number
   rate: number
   gst: number
@@ -243,14 +267,50 @@ export interface InventoryItem {
   id: string
   name: string
   sku: string
-  category: "Injectable" | "Topical" | "Disposable" | "Laser Consumable" | "Hair Care" | "Retail"
+  category: "Medicine" | "Injectable" | "Topical" | "Disposable" | "Laser Consumable" | "Hair Care" | "Retail" | "Equipment"
   unit: string
   stock: number
   reorderLevel: number
+  /** Last purchase price. */
   unitCost: number
+  /** Selling price before GST; 0 when the item is only used in the clinic. */
+  price: number
   branchId: string
+  /** Nearest expiry among the batches; empty when nothing in stock expires. */
   expiry: string
   supplier: string
+  manufacturer?: string
+  /** Percent; undefined until someone sets it. */
+  gst?: number
+  /** Only for drugs. */
+  drug?: { form: string; strength: string; /** Offered while writing a prescription. */ prescribe: boolean; /** Goes into the prescription's advice. */ instructions: string }
+  /** Earliest expiry first. */
+  batches: StockBatch[]
+  /** Price notes for staff. */
+  notes?: string
+}
+
+export interface StockBatch {
+  /** Batch or serial number; may be empty for supplies and equipment. */
+  no: string
+  /** Empty when it does not expire. */
+  expiry: string
+  qty: number
+  cost: number
+}
+
+/** One movement of stock, in or out. */
+export interface StockMove {
+  id: string
+  date: string
+  itemId: string
+  branchId: string
+  type: "Purchase" | "Opening stock" | "Sold" | "Used in clinic" | "Expired" | "Damaged" | "Returned to supplier" | "Count difference"
+  /** Negative when stock goes out. */
+  qty: number
+  batch: string
+  details: string
+  byId: string
 }
 
 export interface ConsumableUsage {
@@ -306,6 +366,19 @@ export type VisitRecord = {
   time: string
 } & RecordBody
 
+/** One heading of a consent form with the text under it. The text is HTML from the rich text editor. */
+export interface ConsentSection {
+  id: string
+  heading: Record<"en" | "hi", string>
+  body: Record<"en" | "hi", string>
+}
+
+/** The words of a consent form, in both languages. */
+export interface ConsentWording {
+  title: Record<"en" | "hi", string>
+  sections: ConsentSection[]
+}
+
 export interface Consent {
   id: string
   patientId: string
@@ -319,6 +392,8 @@ export interface Consent {
     language: "en" | "hi"
     time?: string
     doctorId?: string
+    /** The wording as it was signed, so later edits to the form do not change it. */
+    form?: ConsentWording
     /** Relation is set when someone signed for the patient. */
     signedBy: { name: string; relation?: string }
     photosRecord: boolean

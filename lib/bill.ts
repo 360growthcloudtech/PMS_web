@@ -15,6 +15,8 @@ export interface BillLine {
   description: string
   category: InvoiceItem["category"]
   rate: number
+  /** Tax percent on this line. */
+  gst: number
   qty: number
   /** Take one session from the patient's package instead of charging for it. */
   usePackage: boolean
@@ -25,6 +27,7 @@ export const procedureLine = (p: Procedure, doctorFee?: number): Omit<BillLine, 
   description: p.name,
   category: p.roomType === "Consultation" ? "Consultation" : p.category,
   rate: p.roomType === "Consultation" ? (doctorFee ?? p.price) : p.price,
+  gst: p.gst,
   qty: 1,
 })
 
@@ -32,14 +35,15 @@ export function billTotals(lines: BillLine[], packages: PatientPackage[], discou
   const packageFor = (l: BillLine) => (l.usePackage ? packages.find((p) => p.procedureId === l.ref) : undefined)
   const usedPackages = lines.flatMap((l) => packageFor(l) ?? [])
   const items = lines.flatMap<InvoiceItem>((l) => {
-    const { description, category, rate, qty } = l
-    const item = { description, category, gst: GST_PCT }
+    const { description, category, gst, rate, qty } = l
+    const item = { description, category, gst }
     if (!packageFor(l)) return [{ ...item, rate, qty }]
     return [{ ...item, rate: 0, qty: 1 }, ...(qty > 1 ? [{ ...item, rate, qty: qty - 1 }] : [])]
   })
   const subtotal = items.reduce((s, i) => s + i.rate * i.qty, 0)
   const discount = Math.round((subtotal * discountPct) / 100)
-  const gstAmount = Math.round(((subtotal - discount) * GST_PCT) / 100)
+  // The discount is shared over the lines, so each keeps its own tax rate.
+  const gstAmount = Math.round(items.reduce((s, i) => s + (i.rate * i.qty * i.gst) / 100, 0) * (subtotal ? 1 - discount / subtotal : 1))
   const maxRedeem = Math.min(points, subtotal - discount + gstAmount)
   const loyaltyRedeemed = Math.min(redeem, maxRedeem)
   return { items, usedPackages, subtotal, discount, gstAmount, maxRedeem, loyaltyRedeemed, total: subtotal - discount + gstAmount - loyaltyRedeemed }

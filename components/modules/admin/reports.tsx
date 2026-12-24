@@ -19,7 +19,7 @@ import {
   appointments,
   branches,
   branchName,
-  doctors,
+  staff,
   doctorUtilisationAndSegments,
   inBranch,
   managerTargetsByBucket,
@@ -83,7 +83,7 @@ export function ReportsModule() {
 
   const noShow = useMemo(() => {
     const past = inBranch(appointments, branch).filter((a) => a.date >= from && a.date <= to)
-    const byDoc = inBranch(doctors, branch).map((d) => {
+    const byDoc = inBranch(staff.filter((s) => s.role === "doctor"), branch).map((d) => {
       const own = past.filter((a) => a.doctorId === d.id)
       const ns = own.filter((a) => a.status === "No Show").length
       const cancelled = own.filter((a) => a.status === "Cancelled").length
