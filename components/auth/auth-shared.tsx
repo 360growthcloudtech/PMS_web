@@ -16,10 +16,10 @@ export function AuthBrand({ className, subtitle }: { className?: string; subtitl
   )
 }
 
-export function BackLink({ href = "/login", className }: { href?: string; className?: string }) {
+export function BackLink({ href = "/", className }: { href?: string; className?: string }) {
   return (
     <Link href={href} className={cn("inline-flex items-center gap-1.5 text-sm opacity-70 transition hover:opacity-100", className)}>
-      <ArrowLeft className="size-4" /> All sign-in options
+      <ArrowLeft className="size-4" /> Clinic sign in
     </Link>
   )
 }

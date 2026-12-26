@@ -3,28 +3,23 @@
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
 import type { ColDef } from "ag-grid-community"
-import { CalendarOff, ClipboardList, IndianRupee, Save, Star, Stethoscope, Users } from "lucide-react"
+import { CalendarOff, ClipboardList, IndianRupee, Star, Stethoscope, Users } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { AppointmentSheet } from "@/components/appointment-sheet"
 import { DonutChart, SimpleBarChart } from "@/components/charts"
+import { useCurrentUser } from "@/components/current-user"
 import { DataGrid } from "@/components/data-grid"
 import { dateFormatter, inrFormatter, PATIENT_GRID, PatientCell, PatientIdCell, ProgressCell, TagsCell } from "@/components/grid-cells"
-import { HoursEditor } from "@/components/hours-editor"
 import { LiveBoard } from "@/components/live-board"
-import { DoctorProfileCard } from "@/components/modules/admin/staff"
 import { PageHeader, StatCard } from "@/components/page-header"
 import { ScheduleCalendar, type CalendarView } from "@/components/schedule-calendar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/label"
-import { saveStaff, useClinicSetup } from "@/components/use-clinic-setup"
 import {
   addDays,
   appointments as allAppointments,
-  CURRENT_USERS,
   doctorTargetsByBucket,
   feedback,
   getPatient,
@@ -32,31 +27,28 @@ import {
   patientName,
   prescriptions,
   procedureName,
-  procedures,
   TODAY,
 } from "@/lib/data"
-import { formatINR, formatINRCompact, formatPercent } from "@/lib/format"
-import { hoursProblem } from "@/lib/schedule"
+import { formatINRCompact, formatPercent } from "@/lib/format"
 import type { Appointment, Patient, Prescription } from "@/lib/types"
 
-const DOCTOR_ID = CURRENT_USERS.doctor.id
-const BRANCH_ID = CURRENT_USERS.doctor.branchId as string
-
-export function DoctorQueue() {
+export function DoctorQueue({ base }: { base: string }) {
+  const doctorId = useCurrentUser().id
   return (
     <>
       <PageHeader title="Patient queue" description="Your patients today — arrived, waiting, in session and finished. Click a card to move it forward." />
-      <LiveBoard doctorId={DOCTOR_ID} patientHref={(id) => `/doctor/patients/${id}`} />
+      <LiveBoard doctorId={doctorId} patientHref={(id) => `${base}/patients/${id}`} />
     </>
   )
 }
 
-export function DoctorSchedule() {
+export function DoctorSchedule({ base }: { base: string }) {
+  const { id: doctorId, branchId } = useCurrentUser()
   const { appointments } = useAppointments()
   const [date, setDate] = useState(TODAY)
   const [view, setView] = useState<CalendarView>("week")
   const [selected, setSelected] = useState<Appointment | null>(null)
-  const mine = useMemo(() => appointments.filter((a) => a.doctorId === DOCTOR_ID), [appointments])
+  const mine = useMemo(() => appointments.filter((a) => a.doctorId === doctorId), [appointments, doctorId])
   return (
     <>
       <PageHeader
@@ -70,25 +62,26 @@ export function DoctorSchedule() {
       />
       <ScheduleCalendar
         appointments={mine}
-        branchId={BRANCH_ID}
+        branchId={branchId}
         date={date}
         onDateChange={setDate}
         view={view}
         onViewChange={setView}
-        doctorId={DOCTOR_ID}
+        doctorId={doctorId}
         onEdit={setSelected}
       />
-      <AppointmentSheet appointment={selected} onOpenChange={(o) => !o && setSelected(null)} patientHref={(id) => `/doctor/patients/${id}`} />
+      <AppointmentSheet appointment={selected} onOpenChange={(o) => !o && setSelected(null)} patientHref={(id) => `${base}/patients/${id}`} />
     </>
   )
 }
 
-export function DoctorPatients() {
+export function DoctorPatients({ base }: { base: string }) {
+  const doctorId = useCurrentUser().id
   const router = useRouter()
   const rows = useMemo(() => {
-    const ids = new Set(allAppointments.filter((a) => a.doctorId === DOCTOR_ID).map((a) => a.patientId))
+    const ids = new Set(allAppointments.filter((a) => a.doctorId === doctorId).map((a) => a.patientId))
     return [...ids].map((id) => getPatient(id)!).sort((a, b) => b.lastVisit.localeCompare(a.lastVisit))
-  }, [])
+  }, [doctorId])
   const cols = useMemo<ColDef<Patient>[]>(
     () => [
       { field: "name", headerName: "Patient", cellRenderer: PatientCell, minWidth: 240, pinned: "left" },
@@ -105,14 +98,15 @@ export function DoctorPatients() {
   return (
     <>
       <PageHeader title="My patients" description="Everyone you have seen or are scheduled to see. Open a chart to add notes, prescriptions, photos and consents." />
-      <DataGrid rowData={rows} columnDefs={cols} height={620} gridOptions={PATIENT_GRID} searchPlaceholder="Search your patients…" onRowClicked={(p) => router.push(`/doctor/patients/${p.id}`)} />
+      <DataGrid rowData={rows} columnDefs={cols} height={620} gridOptions={PATIENT_GRID} searchPlaceholder="Search your patients…" onRowClicked={(p) => router.push(`${base}/patients/${p.id}`)} />
     </>
   )
 }
 
-export function DoctorPrescriptions() {
+export function DoctorPrescriptions({ base }: { base: string }) {
+  const doctorId = useCurrentUser().id
   const router = useRouter()
-  const rows = useMemo(() => prescriptions.filter((p) => p.doctorId === DOCTOR_ID).sort((a, b) => b.date.localeCompare(a.date)), [])
+  const rows = useMemo(() => prescriptions.filter((p) => p.doctorId === doctorId).sort((a, b) => b.date.localeCompare(a.date)), [doctorId])
   const cols = useMemo<ColDef<Prescription>[]>(
     () => [
       { field: "date", valueFormatter: dateFormatter, maxWidth: 130 },
@@ -135,22 +129,24 @@ export function DoctorPrescriptions() {
           </Badge>
         ))}
       </div>
-      <DataGrid rowData={rows} columnDefs={cols} height={600} exportName="my-prescriptions" searchPlaceholder="Search diagnosis, medicine…" onRowClicked={(p) => router.push(`/doctor/patients/${p.patientId}`)} />
+      <DataGrid rowData={rows} columnDefs={cols} height={600} exportName="my-prescriptions" searchPlaceholder="Search diagnosis, medicine…" onRowClicked={(p) => router.push(`${base}/patients/${p.patientId}`)} />
     </>
   )
 }
 
+/** The signed-in doctor's last 30 days. */
 export function DoctorPerformance() {
+  const doctorId = useCurrentUser().id
   const from = addDays(TODAY, -29)
-  const mine = invoices.filter((i) => i.doctorId === DOCTOR_ID && i.date >= from)
-  const appts = allAppointments.filter((a) => a.doctorId === DOCTOR_ID && a.date >= from && a.date < TODAY)
-  const ratings = feedback.filter((f) => f.doctorId === DOCTOR_ID)
+  const mine = invoices.filter((i) => i.doctorId === doctorId && i.date >= from)
+  const appts = allAppointments.filter((a) => a.doctorId === doctorId && a.date >= from && a.date < TODAY)
+  const ratings = feedback.filter((f) => f.doctorId === doctorId)
   const avg = ratings.length ? ratings.reduce((s, f) => s + f.rating, 0) / ratings.length : 0
 
   const weekly = Array.from({ length: 6 }, (_, w) => {
     const start = addDays(TODAY, -(6 - w) * 7 + 1)
     const end = addDays(start, 6)
-    const inv = invoices.filter((i) => i.doctorId === DOCTOR_ID && i.date >= start && i.date <= end)
+    const inv = invoices.filter((i) => i.doctorId === doctorId && i.date >= start && i.date <= end)
     return { week: `W${w + 1}`, revenue: inv.reduce((s, i) => s + i.paid, 0), visits: inv.length }
   })
   const byProc = Object.entries(
@@ -161,7 +157,7 @@ export function DoctorPerformance() {
     .map(([procedure, count]) => ({ procedure, count }))
     .sort((a, b) => b.count - a.count)
 
-  const bucketTargets = useMemo(() => doctorTargetsByBucket(DOCTOR_ID, from), [from])
+  const bucketTargets = doctorTargetsByBucket(doctorId)
   const bucketCols = useMemo<ColDef<(typeof bucketTargets)[number]>[]>(
     () => [
       { field: "bucket", headerName: "Market bucket", minWidth: 220, pinned: "left" },
@@ -175,7 +171,6 @@ export function DoctorPerformance() {
 
   return (
     <>
-      <PageHeader title="Performance" description="Your last 30 days." />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Revenue" value={formatINRCompact(mine.reduce((s, i) => s + i.paid, 0))} icon={IndianRupee} tone="success" />
         <StatCard label="Patients seen" value={appts.filter((a) => a.status === "Completed").length} icon={Users} />
@@ -242,62 +237,3 @@ export function DoctorPerformance() {
     </>
   )
 }
-
-export function DoctorProfile() {
-  const doctor = useClinicSetup().staff.find((s) => s.id === DOCTOR_ID)!
-  const [hours, setHours] = useState(doctor.hours)
-  const problem = hoursProblem(hours)
-  return (
-    <>
-      <PageHeader
-        title="Profile & timings"
-        description="What patients see when booking online, and when you can be booked."
-        actions={
-          <Button
-            disabled={!!problem}
-            onClick={() => {
-              saveStaff({ ...doctor, hours })
-              toast.success("Working hours saved")
-            }}
-          >
-            <Save /> Save changes
-          </Button>
-        }
-      />
-      <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
-        <DoctorProfileCard d={doctor} />
-        <Card>
-          <CardHeader>
-            <CardTitle>Weekly availability</CardTitle>
-            <CardDescription>{problem || "Patients and the front desk can book you in these hours"}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <HoursEditor modes value={hours} onChange={setHours} />
-          </CardContent>
-        </Card>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Procedures offered & fees</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {procedures
-            .filter((p) => p.active)
-            .map((p) => (
-              <Label key={p.id} className="flex items-center gap-3 rounded-lg border p-3 font-normal">
-                <Checkbox defaultChecked={doctor.procedures?.includes(p.id)} />
-                <span className="flex-1">
-                  <span className="block text-sm font-medium">{p.name}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {p.category} · {p.duration} min
-                  </span>
-                </span>
-                <span className="text-sm tabular-nums">{formatINR(p.price)}</span>
-              </Label>
-            ))}
-        </CardContent>
-      </Card>
-    </>
-  )
-}
-

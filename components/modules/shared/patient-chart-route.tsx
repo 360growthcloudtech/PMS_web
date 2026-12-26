@@ -22,20 +22,18 @@ function ChartSkeleton() {
 
 async function ResolvedChart({
   params,
-  mode,
   backHref,
 }: {
   params: Promise<{ id: string }>
-  mode: "admin" | "doctor"
   backHref: string
 }) {
   const { id } = await params
   // Patients registered this session exist only in the browser.
   if (!getPatient(id) && !id.startsWith("P-NEW-")) notFound()
-  return <PatientChart patientId={id} mode={mode} backHref={backHref} />
+  return <PatientChart patientId={id} backHref={backHref} />
 }
 
-export function PatientChartRoute(props: { params: Promise<{ id: string }>; mode: "admin" | "doctor"; backHref: string }) {
+export function PatientChartRoute(props: { params: Promise<{ id: string }>; backHref: string }) {
   return (
     <Suspense fallback={<ChartSkeleton />}>
       <ResolvedChart {...props} />

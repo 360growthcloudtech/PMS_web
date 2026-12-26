@@ -1,4 +1,4 @@
-import { NOW_TIME, rooms, TODAY } from "@/lib/data"
+import { type BranchFilter, inFilter, NOW_TIME, rooms, TODAY } from "@/lib/data"
 import { toMinutes } from "@/lib/data/seed"
 import { formatTime } from "@/lib/format"
 import type { Appointment, Room } from "@/lib/types"
@@ -27,9 +27,9 @@ export function roomStatusNow(room: Room, appointments: Appointment[]): { state:
 }
 
 /** Booked share of opening hours per room over `days` days. */
-export function roomUtilisation(appointments: Appointment[], branchId: string | "all", from: string, to: string, days: number) {
+export function roomUtilisation(appointments: Appointment[], branch: BranchFilter, from: string, to: string, days: number) {
   return rooms
-    .filter((r) => branchId === "all" || r.branchId === branchId)
+    .filter((r) => inFilter(r.branchId, branch))
     .map((room) => {
       const bookings = appointments.filter((a) => a.roomId === room.id && a.date >= from && a.date <= to && !["Cancelled", "No Show"].includes(a.status))
       const minutes = bookings.reduce((sum, a) => sum + toMinutes(a.end) - toMinutes(a.start), 0)

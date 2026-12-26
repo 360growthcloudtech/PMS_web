@@ -8,6 +8,7 @@ import { ArrowLeft, Cake, CalendarDays, CalendarPlus, CircleAlert, Droplet, File
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
+import { useCurrentUser } from "@/components/current-user"
 import { ChatPanel } from "@/components/chat-panel"
 import { InvoicePreview } from "@/components/invoice-preview"
 import { BillDialog, CollectDialog } from "@/components/modules/shared/bill-dialog"
@@ -37,7 +38,6 @@ import { unreadFor, useChat } from "@/components/use-chat"
 import { usePatients } from "@/components/use-patients"
 import {
   branchName,
-  CURRENT_USERS,
   isBirthdayInCurrentMonth,
   patientConsents,
   patientDietCharts,
@@ -55,8 +55,6 @@ import { formatDate, formatINR, formatTime } from "@/lib/format"
 import { NO_ALLERGIES } from "@/lib/medical"
 import type { Appointment, DietChart, Invoice, Prescription, RecordKind, VisitRecord } from "@/lib/types"
 import { cn } from "@/lib/utils"
-
-type Mode = "admin" | "doctor"
 
 const SHOW = ["All visits", "Upcoming", "Completed", "With prescription", "Not billed", "Payment due"] as const
 
@@ -119,7 +117,9 @@ function useChart(patientId: string) {
   }, [all, session, patientId])
 }
 
-export function PatientChart({ patientId, mode, backHref }: { patientId: string; mode: Mode; backHref: string }) {
+export function PatientChart({ patientId, backHref }: { patientId: string; backHref: string }) {
+  const user = useCurrentUser()
+  const isDoctor = user.role === "doctor"
   const patient = usePatients().find((p) => p.id === patientId)
   const { visits, loose, photos, bills, added, records, loyalty, packages, diet, consents } = useChart(patientId)
 
@@ -139,15 +139,16 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
 
   if (!patient) return <p className="text-muted-foreground">Patient not found.</p>
 
-  const me = mode === "doctor" ? CURRENT_USERS.doctor.id : CURRENT_USERS["super-admin"].id
-  const canBill = mode === "admin"
+  const me = user.id
+  // Everyone for now; permissions will decide later.
+  const canBill = true
   const isUpcoming = (a: Appointment) => a.date >= TODAY && !CLOSED.includes(a.status)
   const upcoming = visits.map((v) => v.appointment).filter(isUpcoming).reverse()
   const next = upcoming.at(0)
   const todayVisit = visits.find((v) => v.appointment.date === TODAY && canBeBilled(v.appointment))?.appointment
   const unbilled = visits.filter((v) => !v.bills.length && canBeBilled(v.appointment))
-  // Staff outside the doctor portal enter prescriptions on behalf of the treating doctor.
-  const doctorFor = (a?: Appointment) => (mode === "doctor" ? me : ((a ?? visits[0]?.appointment)?.doctorId ?? me))
+  // Other staff enter prescriptions on behalf of the treating doctor.
+  const doctorFor = (a?: Appointment) => (isDoctor ? me : ((a ?? visits[0]?.appointment)?.doctorId ?? me))
 
   const shown = visits.filter((v) => {
     if (show === "Upcoming") return isUpcoming(v.appointment)
@@ -461,7 +462,7 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           patient={patient}
           appointment={adding.appointment}
           authorId={me}
-          doctorId={mode === "admin" && adding.repeat ? adding.repeat.doctorId : doctorFor(adding.appointment)}
+          doctorId={!isDoctor && adding.repeat ? adding.repeat.doctorId : doctorFor(adding.appointment)}
           repeat={adding.repeat}
           onOpenChange={(o) => !o && setAdding(null)}
         />
@@ -493,7 +494,7 @@ export function PatientChart({ patientId, mode, backHref }: { patientId: string;
           }}
         />
       )}
-      {dieting && <DietDialog patient={patient} doctorId={doctorFor(todayVisit)} chooseDoctor={mode === "admin"} from={dieting.from} onOpenChange={(o) => !o && setDieting(null)} />}
+      {dieting && <DietDialog patient={patient} doctorId={doctorFor(todayVisit)} chooseDoctor={!isDoctor} from={dieting.from} onOpenChange={(o) => !o && setDieting(null)} />}
       {collecting && <CollectDialog invoice={collecting} onOpenChange={(o) => !o && setCollecting(null)} />}
       <InvoicePreview invoice={preview} onOpenChange={(o) => !o && setPreview(null)} />
     </>

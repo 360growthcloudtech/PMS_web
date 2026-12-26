@@ -1,466 +1,462 @@
 "use client"
 
-import Link from "next/link"
 import { useMemo, useState } from "react"
-import {
-  CalendarCheck,
-  Clock,
-  CreditCard,
-  DoorOpen,
-  QrCode,
-  Search,
-  UserPlus,
-} from "lucide-react"
+import { CalendarDays, CheckCheck, Clock, DoorOpen, Footprints, ListOrdered, QrCode, Receipt, ScanLine, Search, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
+import { AppointmentSheet } from "@/components/appointment-sheet"
 import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
 import { useBranch } from "@/components/branch-context"
-import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
-import { PageHeader, StatCard } from "@/components/page-header"
-import { StatusBadge } from "@/components/status-badge"
-import { Badge } from "@/components/ui/badge"
+import { InvoicePreview } from "@/components/invoice-preview"
+import { Nothing } from "@/components/modules/admin/dashboard-tiles"
+import { CallsPane, DeskButton, DoctorsPane, DuesPane, FOCUS, MoneyPane, NotesPane, type OpenSlot, RoomsPane } from "@/components/modules/admin/front-desk-tiles"
+import { BillDialog, CollectDialog } from "@/components/modules/shared/bill-dialog"
+import { PatientAvatar } from "@/components/patient-avatar"
+import { RegisterPatientDialog } from "@/components/register-patient-dialog"
+import { SelfRegistrationDialog } from "@/components/self-registration-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import {
-  branches,
-  branchName,
-  doctors,
-  getPatient,
-  getRoom,
-  inBranch,
-  invoices,
-  NOW_TIME,
-  patientName,
-  patients,
-  procedureName,
-  rooms,
-  staffName,
-  sumInvoices,
-  TODAY,
-} from "@/lib/data"
-import { roomStatusNow } from "@/lib/rooms"
-import { formatINR, formatINRCompact, formatTime } from "@/lib/format"
+import { useClinicRecords, withSavedConsents, withSessionsUsed } from "@/components/use-clinic-records"
+import { usePatients } from "@/components/use-patients"
+import { Pane } from "@/components/workbench"
+import { branchName, consents, getRoom, inBranch, isSeveral, NOW_TIME, oneBranchOf, packages, patientPackages, procedureName, staffName, TODAY } from "@/lib/data"
+import { toMinutes } from "@/lib/data/seed"
+import { formatINRCompact, formatTime } from "@/lib/format"
+import type { Appointment, Invoice, Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
+
+/** Where a visit is on its way through the desk, in the order the desk should deal with them. */
+type Step = "waiting" | "pay" | "room" | "expected" | "done" | "missed"
+const STEPS: Step[] = ["waiting", "pay", "room", "expected", "done", "missed"]
+
+interface Entry {
+  visit: Appointment
+  patient: Patient
+  token: string
+  step: Step
+  bill?: Invoice
+  /** Minutes: waited so far, late, or over time. Negative when there is time left. */
+  minutes: number
+  consent: boolean
+  /** Package sessions left for this treatment. */
+  sessions?: number
+}
+
+const NOW = toMinutes(NOW_TIME)
+const span = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}` : `${minutes} min`)
+/** Longer than this in the waiting room is shown in red. */
+const LONG_WAIT = 15
+
+function stepOf(a: Appointment, bill?: Invoice): Step {
+  if (a.status === "Cancelled" || a.status === "No Show") return "missed"
+  if (a.status === "Arrived" || a.status === "Waiting") return "waiting"
+  if (a.status === "In Session") return "room"
+  if (a.status === "Completed") return bill && bill.paid >= bill.total ? "done" : "pay"
+  return "expected"
+}
+
+function minutesOf(a: Appointment, step: Step) {
+  if (step === "waiting") return Math.max(0, NOW - toMinutes(a.arrivedAt ?? NOW_TIME))
+  if (step === "room") return NOW - toMinutes(a.end)
+  return NOW - toMinutes(a.start)
+}
+
+/** Today's visits with everything the desk needs to know about each. */
+function useQueue() {
+  const { branch } = useBranch()
+  const { appointments } = useAppointments()
+  const { invoices, sessionsUsed, consents: signed } = useClinicRecords()
+  const patients = usePatients()
+  return useMemo(() => {
+    const visits = inBranch(appointments, branch).filter((a) => a.date === TODAY)
+    const bills = inBranch(invoices, branch).filter((i) => i.date === TODAY)
+    const billOf = new Map(invoices.filter((i) => i.appointmentId).map((i) => [i.appointmentId, i]))
+    const people = new Map(patients.map((p) => [p.id, p]))
+    const unsigned = new Set(withSavedConsents(consents, signed).flatMap((c) => (c.status === "Pending" ? [`${c.patientId}:${c.procedureId}`] : [])))
+    const running = withSessionsUsed(packages, sessionsUsed).filter((p) => p.usedSessions < p.totalSessions && p.validTill >= TODAY)
+
+    // Tokens follow the day's plan; whoever is added during the day goes to the end, so a token never changes.
+    const added = (a: Appointment) => Number(a.id.startsWith("AP-NEW-"))
+    const taken = new Map<string, number>()
+    const entries = visits
+      .toSorted((a, b) => added(a) - added(b) || (added(a) ? 0 : a.start.localeCompare(b.start)))
+      .flatMap((visit): Entry[] => {
+        const patient = people.get(visit.patientId)
+        const number = (taken.get(visit.branchId) ?? 100) + 1
+        taken.set(visit.branchId, number)
+        if (!patient) return []
+        const bill = billOf.get(visit.id)
+        const step = stepOf(visit, bill)
+        const open = step !== "done" && step !== "missed"
+        const pack = running.find((p) => p.patientId === patient.id && p.procedureId === visit.procedureId)
+        return [{ visit, patient, bill, step, token: `T-${number}`, minutes: minutesOf(visit, step), consent: open && step !== "pay" && unsigned.has(`${patient.id}:${visit.procedureId}`), sessions: open && !bill && pack ? pack.totalSessions - pack.usedSessions : undefined }]
+      })
+      .sort((a, b) => STEPS.indexOf(a.step) - STEPS.indexOf(b.step) || (a.step === "waiting" ? b.minutes - a.minutes : 0) || a.visit.start.localeCompare(b.visit.start))
+    return { entries, visits, bills }
+  }, [appointments, branch, invoices, sessionsUsed, signed, patients])
+}
+
+const LOOKS = {
+  blue: "from-primary/10 [--tone:var(--primary)]",
+  sky: "from-sky-500/10 [--tone:var(--color-sky-600)]",
+  amber: "from-amber-500/15 [--tone:var(--color-amber-600)]",
+  violet: "from-violet-500/10 [--tone:var(--color-violet-600)]",
+  rose: "from-rose-500/10 [--tone:var(--color-rose-600)]",
+  emerald: "from-emerald-500/10 [--tone:var(--color-emerald-600)]",
+}
+
+/** A number of the day. With `onClick` it also filters the queue. */
+function DeskStat({ icon: Icon, look, label, value, hint, alert, on, onClick }: { icon: LucideIcon; look: keyof typeof LOOKS; label: string; value: React.ReactNode; hint: string; alert?: boolean; on?: boolean; onClick?: () => void }) {
+  const body = (
+    <>
+      <span className="flex items-center gap-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--tone)/15 text-(--tone)">
+          <Icon className="size-[18px]" aria-hidden />
+        </span>
+        <span className="truncate text-sm font-medium">{label}</span>
+      </span>
+      <span className="block truncate text-2xl leading-9 font-semibold sm:text-3xl">{value}</span>
+      <span className={cn("block truncate text-xs text-muted-foreground", alert && "font-medium text-rose-700 dark:text-rose-400")}>{hint}</span>
+    </>
+  )
+  const card = cn("min-w-0 rounded-2xl border bg-card bg-linear-to-br to-transparent to-60% p-3 text-left shadow-xs", LOOKS[look])
+  if (!onClick) return <div className={card}>{body}</div>
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn(card, "transition-all hover:-translate-y-0.5 hover:border-(--tone)/50 hover:shadow-md", FOCUS, on && "border-(--tone) ring-1 ring-(--tone) ring-inset")}>
+      {body}
+    </button>
+  )
+}
+
+function Chip({ className, children, title }: { className: string; children: React.ReactNode; title?: string }) {
+  return (
+    <span title={title} className={cn("inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium whitespace-nowrap", className)}>
+      {children}
+    </span>
+  )
+}
+
+function When({ entry: { visit, step, minutes } }: { entry: Entry }) {
+  const red = "font-medium text-rose-700 dark:text-rose-400"
+  const [text, urgent] =
+    step === "waiting"
+      ? [minutes ? `Waiting ${span(minutes)}` : "Just arrived", minutes >= LONG_WAIT]
+      : step === "room"
+        ? minutes > 0
+          ? [`${span(minutes)} over time`, true]
+          : [`In till ${formatTime(visit.end)}`, false]
+        : step === "expected"
+          ? minutes > 0
+            ? [`${span(minutes)} late`, true]
+            : [minutes ? `In ${span(-minutes)}` : "Due now", false]
+          : [step === "missed" ? visit.status : step === "done" ? "Paid" : "Visit done", false]
+  return (
+    <span className="block w-26 shrink-0 leading-tight">
+      <span className="block text-sm font-medium tabular-nums">{formatTime(visit.start)}</span>
+      <span className={cn("block truncate text-xs text-muted-foreground", urgent && red)}>{text}</span>
+    </span>
+  )
+}
+
+/** Scanners type the code and press Enter, so one text field serves both a scanner and a person. */
+function CodeCheckIn({ entries, onCheckIn, children }: { entries: Entry[]; onCheckIn: (e: Entry) => void; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [code, setCode] = useState("")
+  const [problem, setProblem] = useState("")
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        setCode("")
+        setProblem("")
+      }}
+    >
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Check in by code</DialogTitle>
+          <DialogDescription>Scan the patient&apos;s code, or type their UHID, phone number or token.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const text = code.trim().toLowerCase()
+            const digits = text.replace(/\D/g, "")
+            const matches = entries.filter((x) => x.patient.uhid.toLowerCase() === text || x.token.toLowerCase() === text || (digits.length >= 10 && x.patient.phone.replace(/\D/g, "").endsWith(digits.slice(-10))))
+            const due = matches.filter((x) => x.step === "expected")
+            if (!matches.length) return setProblem("No visit today for this code")
+            if (!due.length) return setProblem(`${matches[0].patient.name} is already checked in, or the visit was cancelled`)
+            if (new Set(due.map((x) => x.patient.id)).size > 1) return setProblem("More than one patient matches. Use the UHID.")
+            onCheckIn(due[0])
+            setCode("")
+            setProblem("")
+          }}
+        >
+          <Input
+            autoFocus
+            aria-label="Code"
+            placeholder="SFDMUM010421"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value)
+              setProblem("")
+            }}
+          />
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+          <Button type="submit" className="w-full" disabled={!code.trim()}>
+            Check in
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type Filter = Step | "all"
+type Money = { kind: "bill"; entry: Entry } | { kind: "collect" | "preview"; id: string }
 
 export function FrontDeskDashboard({ base }: { base: string }) {
   const { branch } = useBranch()
   const { appointments, updateStatus } = useAppointments()
-  const activeBranchId = branch === "all" ? branches[0].id : branch
+  const { invoices, records, sessionsUsed } = useClinicRecords()
+  const { entries, visits, bills } = useQueue()
+  const several = isSeveral(branch)
 
+  const [filter, setFilter] = useState<Filter>("all")
   const [query, setQuery] = useState("")
-  const [showAllQueue, setShowAllQueue] = useState(false)
-  const [dateRange, setDateRange] = useState<DateRangeValue>({ from: TODAY, to: TODAY })
-  const [qrOpen, setQrOpen] = useState(false)
-  const [collectedIds, setCollectedIds] = useState<Record<string, boolean>>({})
-  const [handoverNote, setHandoverNote] = useState(
-    "VIP patient Ananya Sharma arrives at 1:15 PM for Hydration Boost; pre-consult consent form signed digitally."
+  const [openId, setOpenId] = useState("")
+  const [slot, setSlot] = useState<OpenSlot | null>(null)
+  const [money, setMoney] = useState<Money | null>(null)
+
+  const q = query.trim().toLowerCase()
+  const digits = q.replace(/\D/g, "")
+  const shown = entries.filter(
+    ({ step, token, patient, visit }) =>
+      (filter === "all" || step === filter) &&
+      (!q || [token, patient.name, patient.uhid, procedureName(visit.procedureId), staffName(visit.doctorId)].some((t) => t.toLowerCase().includes(q)) || (digits.length > 3 && patient.phone.replace(/\D/g, "").includes(digits)))
   )
 
-  const todays = useMemo(
-    () =>
-      inBranch(appointments, branch)
-        .filter((a) => a.date >= dateRange.from && a.date <= dateRange.to && !["Cancelled", "No Show"].includes(a.status))
-        .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)),
-    [appointments, branch, dateRange]
-  )
+  const of = (step: Step) => entries.filter((e) => e.step === step)
+  const [waiting, pay, room, expected, done, missed] = STEPS.map(of)
+  const late = expected.filter((e) => e.minutes > 0).length
+  const wait = waiting.length ? Math.round(waiting.reduce((n, e) => n + e.minutes, 0) / waiting.length) : 0
+  const over = room.filter((e) => e.minutes > 0).length
+  const unbilled = pay.filter((e) => !e.bill).length
+  const collected = bills.reduce((n, b) => n + b.paid, 0)
+  const pick = (f: Filter) => ({ on: filter === f, onClick: () => setFilter(filter === f ? "all" : f) })
 
-  const checkedInCount = todays.filter((a) => ["Arrived", "Waiting", "In Session", "Completed"].includes(a.status)).length
-  const upcomingCount = todays.filter((a) => ["Booked", "Confirmed"].includes(a.status)).length
-  const waitingCount = todays.filter((a) => ["Arrived", "Waiting"].includes(a.status)).length
+  const checkIn = ({ visit, patient, token }: Entry) => {
+    updateStatus(visit.id, "Waiting")
+    toast.success(`${patient.name} checked in`, { description: `Token ${token} · ${staffName(visit.doctorId)}` })
+  }
+  const busyWith = (doctorId: string) => room.find((e) => e.visit.doctorId === doctorId)?.patient.name
+  const moneyBill = money && money.kind !== "bill" ? invoices.find((i) => i.id === money.id) : undefined
 
-  const branchRooms = useMemo(() => inBranch(rooms, branch), [branch])
-  const roomStatuses = useMemo(() => branchRooms.map((room) => ({ room, now: roomStatusNow(room, appointments) })), [branchRooms, appointments])
-
-  const occupiedCount = roomStatuses.filter((r) => r.now.state === "busy").length
-  const freeRooms = roomStatuses.filter((r) => r.now.state === "free").map((r) => r.room)
-  const freeSummary = freeRooms.slice(0, 2).map((r) => r.name).join(" & ") || "All busy"
-
-  const todayInvoices = useMemo(
-    () => inBranch(invoices, branch).filter((i) => i.date >= dateRange.from && i.date <= dateRange.to),
-    [branch, dateRange]
-  )
-  const todayStats = useMemo(() => sumInvoices(todayInvoices), [todayInvoices])
-  const upiTotal = todayInvoices.filter((i) => i.mode === "UPI").reduce((s, i) => s + i.paid, 0)
-  const cardTotal = todayInvoices.filter((i) => i.mode === "Card").reduce((s, i) => s + i.paid, 0)
-
-  const { queueRows, totalQueueCount } = useMemo(() => {
-    const activeQueue = todays.filter((a) => a.status !== "Completed")
-    const q = query.trim().toLowerCase()
-    const filtered = q
-      ? activeQueue.filter((a, idx) => {
-          const p = getPatient(a.patientId)
-          const token = `t-${101 + idx}`
-          return (
-            token.includes(q) ||
-            (p?.name.toLowerCase().includes(q) ?? false) ||
-            (p?.phone.toLowerCase().includes(q) ?? false) ||
-            procedureName(a.procedureId).toLowerCase().includes(q)
-          )
-        })
-      : activeQueue
-    return {
-      queueRows: showAllQueue ? filtered : filtered.slice(0, 8),
-      totalQueueCount: filtered.length,
+  const action = (e: Entry) => {
+    const { visit, patient, step, bill } = e
+    if (step === "expected")
+      return (
+        <DeskButton variant="outline" onClick={() => checkIn(e)}>
+          Check in
+        </DeskButton>
+      )
+    if (step === "waiting") {
+      const busy = busyWith(visit.doctorId)
+      return (
+        <DeskButton
+          variant={busy ? "outline" : "default"}
+          title={busy ? `${staffName(visit.doctorId)} is with ${busy}` : undefined}
+          onClick={() => {
+            updateStatus(visit.id, "In Session")
+            toast.success(`${patient.name} sent to ${getRoom(visit.roomId)?.name ?? "the room"}`)
+          }}
+        >
+          Send in
+        </DeskButton>
+      )
     }
-  }, [todays, query, showAllQueue])
-
-  const branchDoctors = useMemo(() => inBranch(doctors, branch).slice(0, 5), [branch])
-
-  const copayList = useMemo(
-    () =>
-      inBranch(patients, branch)
-        .filter((p) => p.pendingDue > 0 && !collectedIds[p.id])
-        .sort((a, b) => b.pendingDue - a.pendingDue)
-        .slice(0, 4),
-    [branch, collectedIds]
-  )
-
-  const consultSuites = branchRooms.filter((r) => r.type === "Consultation").length
-  const treatmentRooms = branchRooms.length - consultSuites
+    if (step === "room")
+      return (
+        <DeskButton
+          variant="secondary"
+          onClick={() => {
+            updateStatus(visit.id, "Completed")
+            toast.success(`${patient.name}'s visit is done`, { description: bill ? undefined : "Make the bill before they leave" })
+          }}
+        >
+          Finish
+        </DeskButton>
+      )
+    if (step === "pay")
+      return (
+        <DeskButton className="tabular-nums" onClick={() => setMoney(bill ? { kind: "collect", id: bill.id } : { kind: "bill", entry: e })}>
+          {bill ? `Collect ${formatINRCompact(bill.total - bill.paid)}` : "Make bill"}
+        </DeskButton>
+      )
+    if (step === "done" && bill)
+      return (
+        <DeskButton variant="ghost" onClick={() => setMoney({ kind: "preview", id: bill.id })}>
+          <Receipt /> Bill
+        </DeskButton>
+      )
+  }
 
   return (
-    <>
-      <PageHeader
-        title="Reception & Live Queue"
-        description={`${branch === "all" ? "All branches" : branchName(branch)} · ${treatmentRooms} treatment rooms & ${consultSuites} consult suites active`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <DateRangeFilter value={dateRange} onChange={setDateRange} />
-            <Button variant="outline" onClick={() => setQrOpen(true)}>
-              <QrCode /> Scan QR Check-In
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href={`${base}/patients`}>
-                <UserPlus /> Walk-In Patient
-              </Link>
-            </Button>
-            <BookAppointmentDialog
-              branchId={activeBranchId}
-              defaultDate={TODAY}
-              trigger={<Button>Book Slot</Button>}
-            />
-          </div>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Scheduled Today"
-          value={todays.length}
-          icon={CalendarCheck}
-          hint={`${checkedInCount} checked in · ${upcomingCount} upcoming`}
+    <div className="flex min-w-0 flex-col gap-4">
+      <h1 className="sr-only">Reception desk</h1>
+      <div className="z-10 -my-2 flex flex-wrap items-center gap-2 rounded-b-2xl bg-background py-2 md:sticky md:top-14">
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search today's queue" placeholder="Name, phone, UHID or token…" className="h-8 pl-8" />
+        </div>
+        <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground max-xl:hidden">As of {formatTime(NOW_TIME)}</p>
+        <SelfRegistrationDialog>
+          <DeskButton variant="outline">
+            <QrCode /> Registration QR
+          </DeskButton>
+        </SelfRegistrationDialog>
+        <CodeCheckIn entries={entries} onCheckIn={checkIn}>
+          <DeskButton variant="outline">
+            <ScanLine /> Check in by code
+          </DeskButton>
+        </CodeCheckIn>
+        <RegisterPatientDialog defaultBranch={branch} base={base}>
+          <DeskButton variant="outline">
+            <UserPlus /> Register patient
+          </DeskButton>
+        </RegisterPatientDialog>
+        <BookAppointmentDialog
+          key={`walk-in-${branch}`}
+          walkIn
+          branchId={oneBranchOf(branch)}
+          trigger={
+            <DeskButton variant="outline">
+              <Footprints /> Walk-in
+            </DeskButton>
+          }
         />
-        <StatCard
-          label="Waiting Room"
-          value={waitingCount}
-          icon={Clock}
-          tone="info"
-          hint="Avg wait time ~9 mins"
-        />
-        <StatCard
-          label="Rooms Active"
-          value={`${occupiedCount} / ${branchRooms.length}`}
-          icon={DoorOpen}
-          tone="success"
-          hint={`${freeSummary} free`}
-        />
-        <StatCard
-          label="Desk Collections"
-          value={formatINR(todayStats.collected)}
-          icon={CreditCard}
-          tone="success"
-          hint={`UPI ${formatINRCompact(upiTotal)} · Card ${formatINRCompact(cardTotal)}`}
+        <BookAppointmentDialog
+          key={`book-${branch}`}
+          branchId={oneBranchOf(branch)}
+          trigger={
+            <DeskButton>
+              <CalendarDays /> New appointment
+            </DeskButton>
+          }
         />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>Live Patient Queue</CardTitle>
-                <CardDescription>Check in arrivals and assign consultation or procedure rooms</CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="relative w-52">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search token, phone, name…"
-                    className="h-8 pl-8 text-xs"
-                  />
-                </div>
-                <Badge variant="secondary" className="font-mono text-xs">
-                  {formatTime(NOW_TIME)}
-                </Badge>
-                {totalQueueCount > 8 && (
-                  <Button size="xs" variant="outline" onClick={() => setShowAllQueue((v) => !v)}>
-                    {showAllQueue ? "Show top 8" : `View all (${totalQueueCount})`}
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="overflow-x-auto p-0">
-              <table className="w-full text-sm">
-                <thead className="border-y bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left font-medium">Token</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Patient &amp; Service</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Room / MD</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Status</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {queueRows.map((a, idx) => {
-                    const token = `#T-${101 + idx}`
-                    const room = getRoom(a.roomId)
-                    const isExpected = a.status === "Booked" || a.status === "Confirmed"
-                    const isWaiting = a.status === "Arrived" || a.status === "Waiting"
-                    return (
-                      <tr key={a.id} className="hover:bg-muted/30">
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{token}</td>
-                        <td className="px-4 py-3">
-                          <Link href={`${base}/patients/${a.patientId}`} className="font-medium hover:underline">
-                            {patientName(a.patientId)}
-                          </Link>
-                          <p className="text-xs text-muted-foreground">
-                            {procedureName(a.procedureId)} · {formatTime(a.start)}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium">{room?.name ?? "—"}</p>
-                          <p className="text-xs text-teal-700 dark:text-teal-400">{staffName(a.doctorId)}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusBadge status={isExpected ? "Booked" : a.status} />
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {isExpected && (
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              onClick={() => {
-                                updateStatus(a.id, "Waiting")
-                                toast.success(`${patientName(a.patientId)} checked in`, { description: `${token} moved to Waiting Room` })
-                              }}
-                            >
-                              Check In
-                            </Button>
-                          )}
-                          {isWaiting && (
-                            <Button
-                              size="xs"
-                              onClick={() => {
-                                updateStatus(a.id, "In Session")
-                                toast.success(`${patientName(a.patientId)} sent to ${room?.name ?? "room"}`)
-                              }}
-                            >
-                              Send to Room
-                            </Button>
-                          )}
-                          {a.status === "In Session" && (
-                            <Button
-                              size="xs"
-                              variant="secondary"
-                              onClick={() => {
-                                updateStatus(a.id, "Completed")
-                                toast.success(`Session completed for ${patientName(a.patientId)}`)
-                              }}
-                            >
-                              Complete
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                  {queueRows.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                        No matching patients in the live queue.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
+      <div role="group" aria-label="Today in numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <DeskStat icon={Users} look="blue" label="Visits today" value={entries.length - missed.length} hint={`${done.length + pay.length} finished · ${missed.length} missed`} {...pick("all")} />
+        <DeskStat icon={CalendarDays} look="sky" label="Still to come" value={expected.length} hint={late ? `${late} late` : "Nobody is late"} alert={late > 0} {...pick("expected")} />
+        <DeskStat icon={Clock} look="amber" label="Waiting" value={waiting.length} hint={waiting.length ? waiting[0].minutes ? `Longest ${span(waiting[0].minutes)}, average ${span(wait)}` : "All just arrived" : "Nobody is waiting"} alert={!!waiting.length && waiting[0].minutes >= LONG_WAIT} {...pick("waiting")} />
+        <DeskStat icon={DoorOpen} look="violet" label="In the room" value={room.length} hint={over ? `${over} over time` : "All on time"} alert={over > 0} {...pick("room")} />
+        <DeskStat icon={Receipt} look="rose" label="Bill to settle" value={pay.length} hint={pay.length ? `${unbilled} to make · ${pay.length - unbilled} unpaid` : "All bills are paid"} {...pick("pay")} />
+        <DeskStat icon={Wallet} look="emerald" label="Collected" value={formatINRCompact(collected)} hint={`On ${bills.length} bills made today`} />
+      </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Room &amp; Suite Live Status</CardTitle>
-              <CardAction>
-                <Button variant="ghost" size="xs" asChild>
-                  <Link href={`${base}/appointments`}>Open calendar</Link>
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {roomStatuses.slice(0, 8).map(({ room: r, now }) => {
-                const isOccupied = now.state === "busy"
-                const isCleaning = now.state === "cleaning"
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
+          <Pane
+            icon={ListOrdered}
+            title="Patient queue"
+            note={`${shown.length} shown, most urgent first`}
+            className="max-h-[80dvh] shrink-0 xl:h-[600px] xl:max-h-none"
+            bodyClassName="p-2"
+            actions={
+              (filter === "done" || filter === "missed" || filter === "all") && (
+                <div role="group" aria-label="More filters" className="flex gap-1">
+                  {(["done", "missed"] as const).map((f) => (
+                    <DeskButton key={f} variant={filter === f ? "default" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(filter === f ? "all" : f)}>
+                      {f === "done" ? `Done ${done.length}` : `Missed ${missed.length}`}
+                    </DeskButton>
+                  ))}
+                </div>
+              )
+            }
+          >
+            <ul className="space-y-0.5">
+              {shown.map((e) => {
+                const { visit, patient, token, step, consent, sessions } = e
                 return (
-                  <div
-                    key={r.id}
-                    className={cn(
-                      "rounded-xl border p-3 text-sm",
-                      isOccupied
-                        ? "border-teal-500/40 bg-teal-500/10"
-                        : isCleaning
-                          ? "border-amber-500/40 bg-amber-500/10"
-                          : "bg-muted/30"
-                    )}
-                  >
-                    <p className="font-semibold">{r.name}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {now.appointment
-                        ? `${now.label} · ${staffName(now.appointment.doctorId)}`
-                        : isCleaning
-                          ? "Sanitizing · Ready soon"
-                          : now.state === "maintenance"
-                            ? "Maintenance"
-                            : "Available Now"}
-                    </p>
-                  </div>
+                  <li key={visit.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted", step === "waiting" && "bg-amber-500/8", step === "room" && "bg-violet-500/8", step === "pay" && "bg-rose-500/8", (step === "done" || step === "missed") && "opacity-65")}>
+                    <button type="button" aria-label={`${patient.name}, details`} onClick={() => setOpenId(visit.id)} className={cn("flex min-w-0 flex-1 basis-64 items-center gap-3 rounded-lg text-left", FOCUS)}>
+                      <span className="w-12 shrink-0 text-xs font-semibold text-muted-foreground tabular-nums max-sm:hidden">{token}</span>
+                      <When entry={e} />
+                      <PatientAvatar patient={patient} className="size-9" />
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="flex items-center gap-x-1.5 gap-y-0.5 max-sm:flex-wrap">
+                          <span className="truncate text-sm font-medium max-sm:w-full">{patient.name}</span>
+                          {consent && <Chip className="bg-rose-500/10 text-rose-700 dark:text-rose-300">Sign consent</Chip>}
+                          {step === "expected" && visit.status === "Booked" && <Chip className="bg-amber-500/15 text-amber-700 dark:text-amber-300">Not confirmed</Chip>}
+                          {sessions !== undefined && (
+                            <Chip title="Sessions left in the package for this treatment" className="bg-teal-500/10 text-teal-700 dark:text-teal-300">
+                              Package, {sessions} left
+                            </Chip>
+                          )}
+                          {patient.visits === 0 && step !== "missed" && <Chip className="bg-sky-500/10 text-sky-700 dark:text-sky-300">First visit</Chip>}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {procedureName(visit.procedureId)} · {patient.phone}
+                        </span>
+                      </span>
+                      <span className="w-36 shrink-0 leading-tight max-lg:hidden">
+                        <span className="block truncate text-[13px]">{staffName(visit.doctorId)}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {getRoom(visit.roomId)?.name}
+                          {several && ` · ${branchName(visit.branchId)}`}
+                        </span>
+                      </span>
+                    </button>
+                    <span className="ml-auto flex min-w-24 shrink-0 justify-end">{action(e)}</span>
+                  </li>
                 )
               })}
-            </CardContent>
-          </Card>
+            </ul>
+            {!shown.length && (
+              <Nothing>
+                <span className="flex items-center gap-1.5 py-10">
+                  <CheckCheck className="size-4" aria-hidden /> {q ? "Nobody in today's queue matches" : "Nobody here right now"}
+                </span>
+              </Nothing>
+            )}
+          </Pane>
+          <RoomsPane base={base} onBook={setSlot} onOpen={(a) => setOpenId(a.id)} className="flex-1" />
         </div>
-
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Doctor Availability</CardTitle>
-              <CardAction>
-                <Button variant="ghost" size="xs" asChild>
-                  <Link href={`${base}/staff`}>View all</Link>
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {branchDoctors.map((d) => {
-                const docAppts = todays.filter((a) => a.doctorId === d.id)
-                const current = docAppts.find((a) => a.status === "In Session")
-                const slotsLeft = Math.max(1, 10 - docAppts.length)
-                return (
-                  <div key={d.id} className="flex items-center justify-between gap-2 border-b pb-2.5 last:border-b-0 last:pb-0">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{d.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {current ? `${getRoom(current.roomId)?.name ?? "Room"} · In Session` : `${d.speciality ?? "Consult"} · Available`}
-                      </p>
-                    </div>
-                    <Badge variant="secondary" className="shrink-0 bg-teal-500/12 text-teal-700 dark:text-teal-300">
-                      {slotsLeft} slots left
-                    </Badge>
-                  </div>
-                )
-              })}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Pending Co-Pay Reminders</CardTitle>
-              <CardDescription>Collect balance before procedure check-in</CardDescription>
-              <CardAction>
-                <Button variant="ghost" size="xs" asChild>
-                  <Link href={`${base}/billing`}>View all</Link>
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {copayList.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
-                  <div className="min-w-0">
-                    <Link href={`${base}/patients/${p.id}`} className="truncate text-sm font-medium hover:underline">
-                      {p.name}
-                    </Link>
-                    <p className="text-xs font-medium text-sky-700 dark:text-sky-400">{formatINR(p.pendingDue)} due</p>
-                  </div>
-                  <Button
-                    size="xs"
-                    onClick={() => {
-                      setCollectedIds((prev) => ({ ...prev, [p.id]: true }))
-                      toast.success(`Collected ${formatINR(p.pendingDue)} from ${p.name}`, {
-                        description: "Receipt sent on WhatsApp",
-                      })
-                    }}
-                  >
-                    Collect
-                  </Button>
-                </div>
-              ))}
-              {copayList.length === 0 && (
-                <p className="text-xs text-muted-foreground">All scheduled co-pays collected for today.</p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Shift Handover Notes</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Textarea
-                rows={3}
-                value={handoverNote}
-                onChange={(e) => setHandoverNote(e.target.value)}
-                className="text-xs"
-              />
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => toast.success("Shift handover note saved")}
-              >
-                Save note
-              </Button>
-            </CardContent>
-          </Card>
+        {/* With few doctors the bills move up, so neither column ends in empty space. */}
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-4">
+          <DoctorsPane visits={visits} base={base} onBook={setSlot} className="max-h-[600px] shrink-0" />
+          <MoneyPane bills={bills} base={base} onOpen={(b) => setMoney({ kind: "preview", id: b.id })} className="flex-1" />
         </div>
       </div>
 
-      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <QrCode className="size-5 text-primary" />
-              QR Self Check-In
-            </DialogTitle>
-            <DialogDescription>
-              Scan patient appointment QR code at reception to auto-assign token and mark Arrived.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="rounded-lg border bg-muted/40 p-4 text-center text-xs text-muted-foreground">
-            Camera / barcode scanner ready for {branch === "all" ? "All branches" : branchName(branch)}.
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setQrOpen(false)}>
-              Close
-            </Button>
-            <Button
-              onClick={() => {
-                const next = todays.find((a) => a.status === "Booked" || a.status === "Confirmed")
-                if (next) {
-                  updateStatus(next.id, "Waiting")
-                  toast.success(`QR Check-In: ${patientName(next.patientId)}`, { description: "Moved to Waiting Room" })
-                } else {
-                  toast.info("All scheduled patients are already checked in")
-                }
-                setQrOpen(false)
-              }}
-            >
-              Simulate QR Scan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <DuesPane visits={visits} invoices={invoices} base={base} onCollect={(b) => setMoney({ kind: "collect", id: b.id })} className="h-[400px]" />
+        <CallsPane base={base} className="h-[400px]" />
+        <NotesPane base={base} className="lg:max-xl:col-span-2 xl:h-[400px]" />
+      </div>
+
+      <AppointmentSheet appointment={appointments.find((a) => a.id === openId) ?? null} onOpenChange={(o) => !o && setOpenId("")} patientHref={(id) => `${base}/patients/${id}`} />
+      {slot && <BookAppointmentDialog key={`${slot.doctorId}${slot.roomId}${slot.start}`} trigger={null} open onOpenChange={(o) => !o && setSlot(null)} branchId={slot.branchId} initialSlot={slot} />}
+      {money?.kind === "bill" && (
+        <BillDialog
+          patient={money.entry.patient}
+          appointment={money.entry.visit}
+          extraProcedureIds={records.flatMap((r) => (r.appointmentId === money.entry.visit.id && r.kind === "procedures" ? r.procedureIds : []))}
+          packages={withSessionsUsed(patientPackages(money.entry.patient.id), sessionsUsed)}
+          onOpenChange={(o) => !o && setMoney(null)}
+          onCreated={(invoice) => setMoney({ kind: "preview", id: invoice.id })}
+        />
+      )}
+      {money?.kind === "collect" && moneyBill && <CollectDialog invoice={moneyBill} onOpenChange={(o) => !o && setMoney(null)} />}
+      <InvoicePreview invoice={(money?.kind === "preview" && moneyBill) || null} onOpenChange={(o) => !o && setMoney(null)} onCollect={() => moneyBill && setMoney({ kind: "collect", id: moneyBill.id })} />
+    </div>
   )
 }

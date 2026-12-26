@@ -6,14 +6,14 @@ import { AppointmentSheet } from "@/components/appointment-sheet"
 import { BookAppointmentDialog, type BookingSlotPrefill } from "@/components/book-appointment-dialog"
 import { useBranch } from "@/components/branch-context"
 import { ScheduleCalendar, type CalendarView } from "@/components/schedule-calendar"
-import { branches, NOW_TIME, TODAY } from "@/lib/data"
+import { NOW_TIME, oneBranchOf, TODAY } from "@/lib/data"
 import type { Appointment } from "@/lib/types"
 
 export function AppointmentsModule({ base }: { base: string }) {
   const { branch } = useBranch()
   const { appointments } = useAppointments()
   // The calendar shows one branch at a time, chosen in the site header.
-  const calBranch = branch === "all" ? branches[0].id : branch
+  const calBranch = oneBranchOf(branch)
   const [date, setDate] = useState(TODAY)
   const [view, setView] = useState<CalendarView>("week")
   const [selected, setSelected] = useState<Appointment | null>(null)

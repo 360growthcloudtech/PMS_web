@@ -13,7 +13,7 @@ import { RegisterPatientDialog } from "@/components/register-patient-dialog"
 import { SelfRegistrationDialog } from "@/components/self-registration-dialog"
 import { Tip } from "@/components/ui/tooltip"
 import { usePatients } from "@/components/use-patients"
-import { addDays, branchName, inBranch, TODAY } from "@/lib/data"
+import { addDays, branchName, inBranch, isSeveral, TODAY } from "@/lib/data"
 import { formatINRCompact, formatNumber } from "@/lib/format"
 import type { Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -25,7 +25,7 @@ export function PatientsModule({ base }: { base: string }) {
   const rows = useMemo(() => inBranch(patients, branch), [patients, branch])
   const [filters, setFilters] = useState(NO_FILTERS)
   // A branch picked in the panel only applies while all branches are shown.
-  const applied = useMemo(() => (branch === "all" ? filters : { ...filters, lists: { ...filters.lists, branch: undefined } }), [filters, branch])
+  const applied = useMemo(() => (isSeveral(branch) ? filters : { ...filters, lists: { ...filters.lists, branch: undefined } }), [filters, branch])
   const visible = useMemo(() => rows.filter((p) => matchesFilters(p, applied)), [rows, applied])
   const filterProps = { patients: rows, value: applied, onChange: setFilters, shown: visible.length }
 
@@ -43,7 +43,7 @@ export function PatientsModule({ base }: { base: string }) {
       { field: "phone", headerName: "Mobile", minWidth: 150 },
       { field: "gender", maxWidth: 110 },
       { field: "age", maxWidth: 90 },
-      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all", minWidth: 140 },
+      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: !isSeveral(branch), minWidth: 140 },
       { field: "lastVisit", headerName: "Last visit", valueFormatter: dateFormatter, sort: "desc", minWidth: 130 },
       { field: "visits", maxWidth: 100 },
       { field: "totalSpent", headerName: "Lifetime value", valueFormatter: inrFormatter, minWidth: 125 },
@@ -145,7 +145,7 @@ export function PatientsModule({ base }: { base: string }) {
         toolbar={
           <>
             <PatientDateFilter value={applied} onChange={setFilters} />
-            <PatientFilterSheet {...filterProps} singleBranch={branch !== "all"} />
+            <PatientFilterSheet {...filterProps} singleBranch={!isSeveral(branch)} />
           </>
         }
         subToolbar={<PatientActiveFilters {...filterProps} />}

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils"
 export const inDialog = { withinPortal: false, shadow: "md" as const }
 
 /** A form in a dialog. Render only while open, so every form starts fresh. */
-export function FormDialog({ icon: Icon, title, description, problem, submit, onSubmit, secondary, onClose, className, bodyClassName, children }: { icon: LucideIcon; title: string; description: string; /** Why the form cannot be saved yet. */ problem?: string; submit: string; onSubmit: () => void; /** Another way to save, shown before the main button. */ secondary?: { label: string; onClick: () => void }; onClose: () => void; className?: string; bodyClassName?: string; children: React.ReactNode }) {
+export function FormDialog({ icon: Icon, title, description, problem, submit, canSubmit = !problem, onSubmit, secondary, onClose, className, bodyClassName, children }: { icon: LucideIcon; title: string; description: string; /** Why the form cannot be saved yet. */ problem?: string; submit: string; /** Set when the note beside the buttons is not a problem. */ canSubmit?: boolean; onSubmit: () => void; /** Another way to save, shown before the main button. */ secondary?: { label: string; onClick: () => void }; onClose: () => void; className?: string; bodyClassName?: string; children: React.ReactNode }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -42,7 +42,7 @@ export function FormDialog({ icon: Icon, title, description, problem, submit, on
               {secondary.label}
             </Button>
           )}
-          <Button disabled={!!problem} onClick={onSubmit}>
+          <Button disabled={!canSubmit} onClick={onSubmit}>
             {submit}
           </Button>
         </footer>

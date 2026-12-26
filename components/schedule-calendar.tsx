@@ -7,9 +7,11 @@ import { DatePicker } from "@mantine/dates"
 import { ArrowLeftToLine, ArrowRightToLine, ChevronDown, ChevronLeft, ChevronRight, Printer, Search, X } from "lucide-react"
 import { AppointmentPopover } from "@/components/appointment-popover"
 import { useAppointments } from "@/components/appointment-store"
+import { useBranch } from "@/components/branch-context"
 import { BlockCalendarDialog } from "@/components/block-calendar-dialog"
 import { ScheduleAgenda } from "@/components/schedule-agenda"
 import { saveCalendar, useClinicSettings, type CalendarSettings } from "@/components/use-clinic-settings"
+import { useClinicSetup } from "@/components/use-clinic-setup"
 import { isMovable, moveProblem, useMoveAppointment, type MoveTarget } from "@/components/use-move-appointment"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,7 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { addDays, branchName, getPatient, getProcedure, NOW_TIME, patientName, procedures, rooms, staffName, TODAY } from "@/lib/data"
+import { addDays, branchName, getPatient, getProcedure, NOW_TIME, patientName, procedures, staffName, TODAY } from "@/lib/data"
 import { branchTeam, categoryColor, categoryColors, categoryOf } from "@/lib/calendar-colors"
 import { addMinutes, dayDiff, toMinutes } from "@/lib/data/seed"
 import { ROOM_STATE_COLORS, roomStatusNow } from "@/lib/rooms"
@@ -567,6 +569,8 @@ export function ScheduleCalendar({
   const [colorMode, setColorMode] = useState<ColorMode>(ownDoctorId ? "category" : "doctor")
   const [resource, setResource] = useState<ResourceMode>("both")
   const { firstDay, slot } = useClinicSettings().calendar
+  const { roomList } = useBranch()
+  const { staff } = useClinicSetup()
   const [showCancelled, setShowCancelled] = useState(true)
   const [showAgenda, setShowAgenda] = useState(true)
   // null = follow the screen size: open on desktop, closed on small screens.
@@ -579,9 +583,9 @@ export function ScheduleCalendar({
   const [dateOpen, setDateOpen] = useState(false)
   const [selected, setSelected] = useState<{ id: string; anchor: HTMLElement } | null>(null)
 
-  const team = useMemo(() => branchTeam(branchId), [branchId])
+  const team = useMemo(() => branchTeam(branchId, staff), [branchId, staff])
   const staffId = ownDoctorId ?? (team.some((s) => s.id === staffFilter) ? staffFilter : ALL)
-  const branchRooms = useMemo(() => rooms.filter((r) => r.branchId === branchId), [branchId])
+  const branchRooms = useMemo(() => roomList.filter((r) => r.branchId === branchId), [roomList, branchId])
   const roomId = !ownDoctorId && branchRooms.some((r) => r.id === roomFilter) ? roomFilter : ALL
   const { from, to, label } = periodOf(view, date, firstDay)
 

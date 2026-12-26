@@ -11,7 +11,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { collectPayment, createInvoice } from "@/components/use-clinic-records"
 import { emailedNote } from "@/components/use-clinic-settings"
 import { billTotals, GST_PCT, procedureLine, RETAIL_PRODUCTS, type BillLine } from "@/lib/bill"
-import { branchName, getPatient, getProcedure, getStaff, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
+import { branches, branchName, getPatient, getProcedure, getStaff, isOffered, priceAt, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
 import { DEMO_OTP } from "@/lib/otp"
 import type { Appointment, CardNetwork, Invoice, Patient, PatientPackage, PaymentMode } from "@/lib/types"
@@ -56,20 +56,22 @@ export interface BillDialogProps {
   /** Leave the visit's own procedure off, for a second bill on the same visit. */
   blank?: boolean
   packages: PatientPackage[]
+  /** For a counter sale: the clinic it is recorded at, which can then be changed. The patient's own clinic if not given. */
+  saleBranchId?: string
   onOpenChange: (open: boolean) => void
   onCreated: (invoice: Invoice) => void
 }
 
 /** Rendered only while open, so every bill starts fresh. */
-export function BillDialog({ patient, appointment, extraProcedureIds = [], blank, packages, onOpenChange, onCreated }: BillDialogProps) {
-  const branchId = appointment?.branchId ?? patient.branchId
+export function BillDialog({ patient, appointment, extraProcedureIds = [], blank, packages, saleBranchId, onOpenChange, onCreated }: BillDialogProps) {
+  const [branchId, setBranchId] = useState(appointment?.branchId ?? saleBranchId ?? patient.branchId)
   const doctors = staff.filter((s) => s.role === "doctor" && s.branchId === branchId)
   const [doctorId, setDoctorId] = useState(appointment?.doctorId ?? doctors[0]?.id ?? "")
   const usable = packages.filter((p) => p.usedSessions < p.totalSessions && p.validTill >= TODAY)
 
-  const lineFor = (ref: string): BillLine | undefined => {
+  const lineFor = (ref: string, at = branchId, by = doctorId): BillLine | undefined => {
     const proc = getProcedure(ref)
-    if (proc) return { ...procedureLine(proc, getStaff(doctorId)?.fee), usePackage: usable.some((p) => p.procedureId === ref) }
+    if (proc) return { ...procedureLine({ ...proc, price: priceAt(proc, at) }, getStaff(by)?.fee), usePackage: usable.some((p) => p.procedureId === ref) }
     const product = RETAIL_PRODUCTS.find((p) => p.id === ref)
     return product && { ref, description: product.name, category: "Product", rate: product.price, gst: GST_PCT, qty: 1, usePackage: false }
   }
@@ -98,6 +100,20 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
     if (existing) return setLine(ref, { qty: existing.qty + 1 })
     const line = lineFor(ref)
     if (line) setLines([...lines, line])
+  }
+
+  /** Prices and doctors belong to a clinic; items it does not offer leave the bill. */
+  const moveTo = (id: string) => {
+    const doctor = staff.find((s) => s.role === "doctor" && s.branchId === id)?.id ?? ""
+    setBranchId(id)
+    setDoctorId(doctor)
+    setLines(
+      lines.flatMap((l) => {
+        const proc = getProcedure(l.ref)
+        const line = proc && !isOffered(proc, id) ? undefined : lineFor(l.ref, id, doctor)
+        return line ? { ...line, qty: l.qty, usePackage: l.usePackage } : []
+      })
+    )
   }
 
   const save = () => {
@@ -144,6 +160,9 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
 
         <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[1.25fr_1fr]">
           <div className="space-y-4 p-5">
+            {!appointment && saleBranchId && (
+              <Select size="sm" label="Clinic" allowDeselect={false} data={branches.filter((b) => b.status === "Active").map((b) => ({ value: b.id, label: `${b.name}${b.id === patient.branchId ? " (patient's clinic)" : ""}` }))} value={branchId} onChange={(v) => v && moveTo(v)} comboboxProps={{ withinPortal: false }} />
+            )}
             {!appointment && (
               <Select size="sm" label="Doctor" allowDeselect={false} data={doctors.map((d) => ({ value: d.id, label: d.name }))} value={doctorId} onChange={(v) => v && setDoctorId(v)} comboboxProps={{ withinPortal: false }} />
             )}
@@ -183,7 +202,7 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
                     onChange={(v) => v && add(v)}
                     nothingFoundMessage="Nothing found"
                     data={[
-                      { group: "Procedures", items: procedures.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name })) },
+                      { group: "Procedures", items: procedures.filter((p) => isOffered(p, branchId)).map((p) => ({ value: p.id, label: p.name })) },
                       { group: "Products", items: RETAIL_PRODUCTS.map((p) => ({ value: p.id, label: p.name })) },
                     ]}
                     comboboxProps={{ withinPortal: false, shadow: "md" }}
@@ -304,7 +323,7 @@ export function BillDialog({ patient, appointment, extraProcedureIds = [], blank
 }
 
 /** Takes money against a bill that is not fully paid. Rendered only while open. */
-export function CollectDialog({ invoice, onOpenChange }: { invoice: Invoice; onOpenChange: (open: boolean) => void }) {
+export function CollectDialog({ invoice, onOpenChange, onCollected }: { invoice: Invoice; onOpenChange: (open: boolean) => void; onCollected?: () => void }) {
   const due = invoice.total - invoice.paid
   const [amount, setAmount] = useState<number | string>(due)
   const [mode, setMode] = useState<PaymentMode>("UPI")
@@ -324,6 +343,7 @@ export function CollectDialog({ invoice, onOpenChange }: { invoice: Invoice; onO
             collectPayment(invoice, value, mode)
             toast.success(`${formatINR(value)} received`, { description: emailedNote(value >= due, getPatient(invoice.patientId)?.email) ?? `${invoice.number} · ${mode}` })
             onOpenChange(false)
+            onCollected?.()
           }}
         >
           Collect {formatINR(value)}

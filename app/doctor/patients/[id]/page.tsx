@@ -8,5 +8,5 @@ export function generateStaticParams() {
 }
 
 export default function Page({ params }: PageProps<"/doctor/patients/[id]">) {
-  return <PatientChartRoute params={params} mode="doctor" backHref="/doctor/patients" />
+  return <PatientChartRoute params={params} backHref="/doctor/patients" />
 }

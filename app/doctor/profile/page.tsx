@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
-import { DoctorProfile } from "@/components/modules/doctor/doctor-pages"
+import { ProfilePage } from "@/components/modules/shared/profile"
 
 export const metadata: Metadata = { title: "Profile" }
 
 export default function Page() {
-  return <DoctorProfile />
+  return <ProfilePage />
 }

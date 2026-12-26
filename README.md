@@ -8,7 +8,7 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Open `/` and pick a portal, or use `/login` for the patient OTP / staff sign-in mock.
+Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password, or with the demo PIN `1234`. Patients sign in at `/login/patient`.
 
 ## Portals
 
@@ -16,7 +16,7 @@ Open `/` and pick a portal, or use `/login` for the patient OTP / staff sign-in 
 | --- | --- | --- | --- |
 | Patient | `/patient` | Ananya Sharma | Online booking with live slot availability, records (prescriptions, photos, diet charts, consents), bills & packages, loyalty card, feedback → Google review |
 | Doctor | `/doctor` | Dr. Meera Kapoor | Today view with "now seeing" + quick notes, live queue, schedule (day/week/month), patient charts, prescription builder, performance |
-| Super Admin | `/super-admin` | Vikram Malhotra | Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
+| Clinic (all staff) | `/super-admin` | Vikram Malhotra | One sign-in for everyone. Everyone sees the full menu; doctors also get their own dashboard (today and performance) and extra profile sections. Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
 
 Use the branch switcher in the header to change branch or view "All branches", and ⌘K / Ctrl+K to search patients and pages.
 

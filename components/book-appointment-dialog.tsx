@@ -19,7 +19,7 @@ import {
 import { branchTeam, categoryColor, categoryOf } from "@/lib/calendar-colors"
 import { describeConflicts } from "@/lib/conflicts"
 import { addDays, addMinutes } from "@/lib/data/seed"
-import { branchName, getPatient, NOW_TIME, procedures, rooms, staff, staffLeaves, TODAY } from "@/lib/data"
+import { branchName, getPatient, isOffered, NOW_TIME, priceAt, procedures, rooms, staff, staffLeaves, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime, initials, weekday } from "@/lib/format"
 import { shiftOn, shiftText } from "@/lib/schedule"
 import { cn } from "@/lib/utils"
@@ -103,9 +103,9 @@ export function BookAppointmentDialog({
     // A slot picked in a room or doctor column needs a procedure that can happen there.
     const type = rooms.find((r) => r.id === initialSlot.roomId)?.type
     const offered = staff.find((s) => s.id === initialSlot.doctorId)?.procedures
-    const fits = (p: (typeof procedures)[number]) => p.active && (!type || p.roomType === type) && (!offered || offered.includes(p.id))
+    const fits = (p: (typeof procedures)[number]) => isOffered(p, branchId) && (!type || p.roomType === type) && (!offered || offered.includes(p.id))
     setProcedureId((current) => (procedures.find((p) => p.id === current && fits(p)) ?? procedures.find(fits))?.id ?? current)
-  }, [open, initialSlot])
+  }, [open, initialSlot, branchId])
 
   const proc = procedures.find((p) => p.id === procedureId)!
   const branchDoctors = staff.filter((s) => s.branchId === branchId && s.role === "doctor")
@@ -254,7 +254,7 @@ export function BookAppointmentDialog({
                 value={procedureId}
                 onChange={(v) => v && setProcedureId(v)}
                 leftSection={<Dot color={categoryColor(categoryOf(procedureId))} />}
-                data={procedures.filter((p) => p.active).map((p) => ({ value: p.id, label: p.name }))}
+                data={procedures.filter((p) => isOffered(p, branchId)).map((p) => ({ value: p.id, label: p.name }))}
                 comboboxProps={{ withinPortal: false, shadow: "md" }}
                 renderOption={({ option }) => {
                   const p = procedures.find((x) => x.id === option.value)!
@@ -263,7 +263,7 @@ export function BookAppointmentDialog({
                       <Dot color={categoryColor(categoryOf(p.id))} />
                       <span className="min-w-0 flex-1 truncate">{p.name}</span>
                       <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                        {p.duration} min · {formatINR(p.price)}
+                        {p.duration} min · {formatINR(priceAt(p, branchId))}
                       </span>
                     </div>
                   )
@@ -443,7 +443,7 @@ export function BookAppointmentDialog({
               {weekday(date)}, {formatDate(date)} · {formatTime(start)} – {formatTime(end)}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {proc.name} · {proc.duration} min · {formatINR(proc.price)}
+              {proc.name} · {proc.duration} min · {formatINR(priceAt(proc, branchId))}
             </p>
           </div>
           <div className="flex gap-2 max-sm:w-full max-sm:justify-end">

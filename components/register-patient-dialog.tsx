@@ -11,7 +11,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { registerPatient, updatePatient, usePatients } from "@/components/use-patients"
-import { branches, branchName, getBranch, isBirthdayInCurrentMonth, TODAY } from "@/lib/data"
+import { branches, branchName, getBranch, isBirthdayInCurrentMonth, oneBranchOf, TODAY } from "@/lib/data"
 import { pad } from "@/lib/data/seed"
 import { allergyList, allergyText, COMMON_ALLERGIES, MEDICAL_HISTORY } from "@/lib/medical"
 import type { Patient } from "@/lib/types"
@@ -153,7 +153,7 @@ export function RegisterPatientDialog({ defaultBranch, base, patient: editing, c
   const body = useRef<HTMLDivElement>(null)
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
 
-  const branchId = form.branchId ?? (defaultBranch === "all" ? branches[0].id : defaultBranch)
+  const branchId = form.branchId ?? (oneBranchOf(defaultBranch))
   const uhid = form.uhid ?? `SFD${getBranch(branchId)?.code}${pad(10421 + patients.length * 7, 6)}`
   const errors = tried ? validate(form, uhid.trim(), patients) : {}
   const duplicate = form.phone.length === 10 ? patients.find((p) => digitsOf(p.phone).endsWith(form.phone)) : undefined

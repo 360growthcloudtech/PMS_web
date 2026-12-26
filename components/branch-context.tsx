@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { branches as seedBranches, rooms as seedRooms, type BranchFilter } from "@/lib/data"
+import { branches, deleteRoom, firstBranchId, getBranch, getRoom, putBranch, putRoom, rooms, type BranchFilter } from "@/lib/data"
 import type { Branch, Room } from "@/lib/types"
 
 interface BranchContextValue {
@@ -9,14 +9,15 @@ interface BranchContextValue {
   setBranch: (branch: BranchFilter) => void
   /** Whether the "All branches" option is available (group-level users). */
   allowAll: boolean
-  /** Branch master, editable for the POC session. */
+  // Edited this session, in memory only. The lists in lib/data are changed too, so every other page sees it.
   branchList: Branch[]
   addBranch: (b: Omit<Branch, "id">) => Branch
   updateBranch: (id: string, patch: Partial<Branch>) => void
   roomList: Room[]
   addRoom: (r: Omit<Room, "id">) => void
   updateRoom: (id: string, patch: Partial<Room>) => void
-  removeRoom: (id: string) => void
+  /** Returns a function that puts the room back. */
+  removeRoom: (id: string) => () => void
 }
 
 const BranchContext = React.createContext<BranchContextValue | null>(null)
@@ -31,8 +32,8 @@ export function BranchProvider({
   children: React.ReactNode
 }) {
   const [branch, setBranch] = React.useState<BranchFilter>(initialBranch)
-  const [branchList, setBranchList] = React.useState<Branch[]>(seedBranches)
-  const [roomList, setRoomList] = React.useState<Room[]>(seedRooms)
+  const [branchList, setBranchList] = React.useState<Branch[]>(() => [...branches])
+  const [roomList, setRoomList] = React.useState<Room[]>(() => [...rooms])
 
   const value = React.useMemo<BranchContextValue>(
     () => ({
@@ -42,19 +43,40 @@ export function BranchProvider({
       branchList,
       addBranch: (draft) => {
         const created = { ...draft, id: `BR-${draft.code}` }
-        setBranchList((list) => [...list, created])
+        putBranch(created)
+        setBranchList([...branches])
         return created
       },
-      updateBranch: (id, patch) => setBranchList((list) => list.map((b) => (b.id === id ? { ...b, ...patch } : b))),
+      updateBranch: (id, patch) => {
+        const current = getBranch(id)
+        if (!current) return
+        putBranch({ ...current, ...patch })
+        setBranchList([...branches])
+        // A closed branch cannot stay chosen in the header, and a zone whose branches changed is not what was chosen.
+        const closed = patch.status && patch.status !== "Active"
+        const moved = "zone" in patch && patch.zone !== current.zone
+        if ((closed && branch === id) || ((closed || moved) && branch.startsWith("zone:"))) setBranch(allowAll ? "all" : firstBranchId())
+      },
       roomList,
-      addRoom: (draft) =>
-        setRoomList((list) => {
-          const code = branchList.find((b) => b.id === draft.branchId)?.code ?? "NEW"
-          const n = list.filter((r) => r.branchId === draft.branchId).length + 1
-          return [...list, { ...draft, id: `RM-${code}-${n}-${list.length}` }]
-        }),
-      updateRoom: (id, patch) => setRoomList((list) => list.map((r) => (r.id === id ? { ...r, ...patch } : r))),
-      removeRoom: (id) => setRoomList((list) => list.filter((r) => r.id !== id)),
+      addRoom: (draft) => {
+        putRoom({ ...draft, id: `RM-${crypto.randomUUID().slice(0, 8)}` })
+        setRoomList([...rooms])
+      },
+      updateRoom: (id, patch) => {
+        const current = getRoom(id)
+        if (!current) return
+        putRoom({ ...current, ...patch })
+        setRoomList([...rooms])
+      },
+      removeRoom: (id) => {
+        const room = getRoom(id)
+        deleteRoom(id)
+        setRoomList([...rooms])
+        return () => {
+          if (room) putRoom(room)
+          setRoomList([...rooms])
+        }
+      },
     }),
     [branch, allowAll, branchList, roomList]
   )

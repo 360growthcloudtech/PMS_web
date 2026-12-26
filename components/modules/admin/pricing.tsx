@@ -10,6 +10,7 @@ import { DataGrid } from "@/components/data-grid"
 import { FormDialog, inDialog } from "@/components/form-dialog"
 import { inrFormatter } from "@/components/grid-cells"
 import { ItemIcon } from "@/components/modules/admin/item-icon"
+import { editablePrice, NO_PRICE, PRICE_GRID, PriceFilter, priceMatches, TwoLines } from "@/components/modules/admin/price-table"
 import { ProcedureDialog } from "@/components/modules/admin/procedure-dialog"
 import { ItemDialog } from "@/components/modules/admin/stock-dialogs"
 import { TotalCost } from "@/components/modules/admin/total-cost"
@@ -18,7 +19,7 @@ import { Switch } from "@/components/ui/switch"
 import { saveItem, saveProcedure, useClinicSetup } from "@/components/use-clinic-setup"
 import { BigButton, OneScreen, StatStrip, TONES, type Stat } from "@/components/workbench"
 import { categoriesOf } from "@/lib/categories"
-import { branchName, inBranch } from "@/lib/data"
+import { branchName, inBranch, isSeveral } from "@/lib/data"
 import { stockKey } from "@/lib/stock"
 import { TAX_RATES, withTax } from "@/lib/tax"
 import type { InventoryItem, Procedure } from "@/lib/types"
@@ -40,30 +41,6 @@ const lookOf = (category: string) => KINDS[category] ?? OWN_KIND
 const MAX_TILES = 5
 type Group = "all" | "products" | "more" | `in:${string}`
 
-type Compare = "max" | "min" | "is" | "between"
-const COMPARE: { value: Compare; label: string }[] = [
-  { value: "max", label: "≤ Up to" },
-  { value: "min", label: "≥ At least" },
-  { value: "is", label: "= Exactly" },
-  { value: "between", label: "↔ Between" },
-]
-interface PriceRule {
-  compare: Compare
-  from: number | string
-  to: number | string
-}
-const NO_PRICE: PriceRule = { compare: "max", from: "", to: "" }
-
-/** An empty amount does not filter. */
-function priceMatches(price: number, { compare, from, to }: PriceRule) {
-  if (compare === "between") {
-    const ends = [from === "" ? 0 : Number(from), to === "" ? Infinity : Number(to)].sort((a, b) => a - b)
-    return price >= ends[0] && price <= ends[1]
-  }
-  if (from === "") return true
-  return compare === "max" ? price <= Number(from) : compare === "min" ? price >= Number(from) : price === Number(from)
-}
-
 const TIMES: Record<string, { label: string; match: (minutes: number) => boolean }> = {
   short: { label: "Up to 30 min", match: (m) => m <= 30 },
   hour: { label: "31 to 60 min", match: (m) => m > 30 && m <= 60 },
@@ -71,43 +48,10 @@ const TIMES: Record<string, { label: string; match: (minutes: number) => boolean
 }
 const TIME_OPTIONS = Object.entries(TIMES).map(([value, { label }]) => ({ value, label }))
 
-function PriceFilter({ value, onChange }: { value: PriceRule; onChange: (v: PriceRule) => void }) {
-  const amount = (key: "from" | "to", label: string) => (
-    <NumberInput size="xs" className="w-24" aria-label={label} placeholder={label} prefix="₹" thousandSeparator="," thousandsGroupStyle="lakh" min={0} allowDecimal={false} allowNegative={false} hideControls value={value[key]} onChange={(v) => onChange({ ...value, [key]: v })} />
-  )
-  return (
-    <div role="group" aria-label="Price before tax" className="flex items-center gap-1">
-      <Select size="xs" className="w-30" aria-label="Compare price" allowDeselect={false} data={COMPARE} value={value.compare} onChange={(v) => v && onChange({ ...value, compare: v as Compare })} />
-      {amount("from", value.compare === "between" ? "From" : "Price")}
-      {value.compare === "between" && amount("to", "To")}
-    </div>
-  )
-}
-
-const GRID: GridOptions = {
-  rowHeight: 52,
-  headerHeight: 36,
-  tooltipShowDelay: 300,
-  singleClickEdit: true,
-  stopEditingWhenCellsLoseFocus: true,
-  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 90, cellStyle: { lineHeight: "50px" } },
-}
-const PROCEDURE_GRID: GridOptions<Procedure> = { ...GRID, getRowId: (p) => p.data.id }
-const PRODUCT_GRID: GridOptions<InventoryItem> = { ...GRID, getRowId: (p) => stockKey(p.data) }
+const PROCEDURE_GRID: GridOptions<Procedure> = { ...PRICE_GRID, getRowId: (p) => p.data.id }
+const PRODUCT_GRID: GridOptions<InventoryItem> = { ...PRICE_GRID, getRowId: (p) => stockKey(p.data) }
 
 const taxText = (gst?: number) => (gst == null ? "Not set" : gst ? `${gst}%` : "No tax")
-
-function TwoLines({ icon, name, sub }: { icon: React.ReactNode; name: string; sub: string }) {
-  return (
-    <div className="flex h-full items-center gap-2.5">
-      {icon}
-      <div className="min-w-0 leading-tight">
-        <div className="truncate font-medium">{name}</div>
-        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{sub}</div>
-      </div>
-    </div>
-  )
-}
 
 function ProcedureCell({ data }: ICellRendererParams<Procedure>) {
   if (!data) return null
@@ -172,24 +116,6 @@ function ProductPriceDialog({ item, onClose }: { item: InventoryItem; onClose: (
   )
 }
 
-/** Typed straight into the cell; anything that is not a price is ignored. */
-const editablePrice = <T extends { name: string; price: number }>(save: (row: T) => void): ColDef<T> => ({
-  headerName: "Price",
-  headerTooltip: "Before tax. Click a price to change it.",
-  editable: true,
-  cellEditor: "agNumberCellEditor",
-  cellEditorParams: { min: 1, precision: 0 },
-  valueFormatter: inrFormatter,
-  valueSetter: ({ data, newValue }) => {
-    const price = Number(newValue)
-    if (!(price >= 1) || price === data.price) return false
-    save({ ...data, price })
-    toast.success("Price saved", { description: data.name })
-    return false
-  },
-  minWidth: 105,
-})
-
 const editColumn = <T extends { name: string }>(open: (row: T) => void): ColDef<T> => ({
   colId: "view",
   headerName: "",
@@ -251,7 +177,7 @@ export function PricingModule() {
   const productCols = useMemo<ColDef<InventoryItem>[]>(
     () => [
       { field: "name", headerName: "Product", minWidth: 260, flex: 1.8, pinned: "left", cellRenderer: ProductCell, getQuickFilterText: (p) => `${p.data.name} ${p.data.category} ${p.data.notes ?? ""}` },
-      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all", minWidth: 130 },
+      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: !isSeveral(branch), minWidth: 130 },
       { field: "price", ...editablePrice<InventoryItem>(saveItem) },
       { field: "gst", headerName: "Tax", valueFormatter: (p) => taxText(p.value), minWidth: 85 },
       { headerName: "Total with tax", valueGetter: (p) => (p.data?.gst == null ? undefined : withTax(p.data.price, p.data.gst)), valueFormatter: (p) => (p.value == null ? "–" : inrFormatter(p)), cellClass: "font-semibold", minWidth: 120 },

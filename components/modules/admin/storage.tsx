@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Tip } from "@/components/ui/tooltip"
 import { saveSettings, useClinicSettings } from "@/components/use-clinic-settings"
 import { BigButton, OneScreen, Pane } from "@/components/workbench"
-import { TODAY } from "@/lib/data"
+import { filterName, inFilter, isSeveral, TODAY } from "@/lib/data"
 import { formatDate, formatNumber } from "@/lib/format"
 import { branchStorage, CLEANUPS, KIND_IDS, largestPatients, sizeText, STORAGE_KINDS, usedBy, type BranchStorage, type StorageKind } from "@/lib/storage"
 import { cn } from "@/lib/utils"
@@ -81,7 +81,7 @@ export function StorageModule() {
   const { cleaned } = useClinicSettings()
   const [cleaning, setCleaning] = useState(false)
 
-  const clinics = branchList.filter((b) => branch === "all" || b.id === branch)
+  const clinics = branchList.filter((b) => inFilter(b.id, branch))
   const raw = clinics.map((b) => branchStorage(b.id))
   const rows = raw.map((r) => {
     const used = { ...r.used }
@@ -108,7 +108,7 @@ export function StorageModule() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto">
             <p className="text-[13px] text-muted-foreground">
-              {branch === "all" ? `All ${clinics.length} clinics` : clinics[0]?.name} <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">Sample figures</span>
+              {isSeveral(branch) ? `${filterName(branch)}: ${clinics.length} ${clinics.length === 1 ? "clinic" : "clinics"}` : clinics[0]?.name} <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">Sample figures</span>
             </p>
             <p className="text-2xl leading-tight font-semibold">
               {sizeText(used)} <span className="text-base font-normal text-muted-foreground">used of {sizeText(allotted)}</span>
@@ -154,7 +154,7 @@ export function StorageModule() {
       </section>
 
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1.6fr_1fr]">
-        <Pane icon={Building2} title={branch === "all" ? "Space for each clinic" : "Storage plan"} bodyClassName="overflow-x-auto p-0">
+        <Pane icon={Building2} title={isSeveral(branch) ? "Space for each clinic" : "Storage plan"} bodyClassName="overflow-x-auto p-0">
           <table className="w-full min-w-[34rem] text-[13px]">
             <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground">
               <tr>

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react"
 import { updatePatient } from "@/components/use-patients"
 import { addDietChartRecord, addPackageRecord, getBranch, getPatient, getProcedure, invoices as seedInvoices, NOW_TIME, saveInvoiceRecord, TODAY } from "@/lib/data"
 import { pad } from "@/lib/data/seed"
+import { signedInId } from "@/lib/session"
 import type { Consent, DietChart, Invoice, LoyaltyTxn, PatientPackage, PaymentMode, RecordBody, VisitRecord } from "@/lib/types"
 
 // Everything added to patient charts this session: visit records, bills, payments.
@@ -56,6 +57,9 @@ export const withSavedConsents = (consents: Consent[], saved: Consent[]) => [...
 export const withSessionsUsed = (packages: PatientPackage[], used: ClinicRecords["sessionsUsed"]) =>
   packages.map((p) => (used[p.id] ? { ...p, usedSessions: p.usedSessions + used[p.id] } : p))
 
+/** Takes one session off a package without a bill. */
+export const closeSession = (packageId: string) => update({ sessionsUsed: { ...state.sessionsUsed, [packageId]: (state.sessionsUsed[packageId] ?? 0) + 1 } })
+
 /** Moves the patient's totals and points along with money received or billed. */
 function settle(invoice: Invoice, billed: number, paid: number, redeemed: number) {
   const patient = getPatient(invoice.patientId)
@@ -69,6 +73,21 @@ function settle(invoice: Invoice, billed: number, paid: number, redeemed: number
   const entries = [...(redeemed ? [entry("Redeemed", -redeemed)] : []), ...(earned ? [entry("Earned", earned)] : [])]
   updatePatient(patient.id, { totalSpent: patient.totalSpent + paid, pendingDue: patient.pendingDue + billed - paid, loyaltyPoints: balance })
   return entries
+}
+
+/** Adds points, or takes them away when `points` is negative. Returns a function that undoes it. */
+export function adjustPoints(patientId: string, points: number, reason: string) {
+  const patient = getPatient(patientId)
+  if (!patient) return () => {}
+  const balance = patient.loyaltyPoints + points
+  const entry: LoyaltyTxn = { id: crypto.randomUUID(), patientId, date: TODAY, type: "Adjusted", points, reference: reason, balance, byId: signedInId() }
+  updatePatient(patientId, { loyaltyPoints: balance })
+  update({ loyalty: [...state.loyalty, entry] })
+  return () => {
+    // Points may have moved since, so take back only this change.
+    updatePatient(patientId, { loyaltyPoints: getPatient(patientId)!.loyaltyPoints - points })
+    update({ loyalty: state.loyalty.filter((l) => l !== entry) })
+  }
 }
 
 const statusOf = (total: number, paid: number): Invoice["status"] => (paid >= total ? "Paid" : paid > 0 ? "Partial" : "Pending")
@@ -91,13 +110,16 @@ export function createInvoice(draft: Omit<Invoice, "id" | "number" | "status" | 
   return invoice
 }
 
-/** Adds the package and an unpaid bill for it; take the money with `collectPayment`. */
-export function sellPackage(draft: Omit<PatientPackage, "id" | "usedSessions" | "purchasedOn">, doctorId: string) {
-  addPackageRecord({ ...draft, id: crypto.randomUUID(), usedSessions: 0, purchasedOn: TODAY })
-  const { patientId, branchId, name, amount } = draft
-  const { category, gst } = getProcedure(draft.procedureId)!
-  const gstAmount = Math.round((amount * gst) / 100)
-  const items: Invoice["items"] = [{ description: `Package: ${name}`, category, qty: 1, rate: amount, gst }]
+/** Adds a package for each treatment and one unpaid bill for all; take the money with `collectPayment`. */
+export function sellPackage(drafts: Omit<PatientPackage, "id" | "usedSessions" | "purchasedOn">[], doctorId: string) {
+  drafts.forEach((d) => addPackageRecord({ ...d, id: crypto.randomUUID(), usedSessions: 0, purchasedOn: TODAY }))
+  const { patientId, branchId } = drafts[0]
+  const items: Invoice["items"] = drafts.map((d) => {
+    const { category, gst } = getProcedure(d.procedureId)!
+    return { description: `Package: ${d.name}`, category, qty: 1, rate: d.amount, gst }
+  })
+  const amount = drafts.reduce((sum, d) => sum + d.amount, 0)
+  const gstAmount = drafts.reduce((sum, d) => sum + Math.round((d.amount * getProcedure(d.procedureId)!.gst) / 100), 0)
   return createInvoice({ patientId, branchId, doctorId, items, subtotal: amount, discount: 0, gstAmount, loyaltyRedeemed: 0, total: amount + gstAmount, paid: 0, mode: "UPI" }, [])
 }
 

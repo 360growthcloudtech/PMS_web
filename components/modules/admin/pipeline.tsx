@@ -2,448 +2,542 @@
 
 import Link from "next/link"
 import { useMemo, useState } from "react"
-import {
-  BadgeIndianRupee,
-  ClipboardCheck,
-  FileText,
-  MessageCircle,
-  Phone,
-  Plus,
-  TrendingUp,
-} from "lucide-react"
+import { CalendarClock, CalendarPlus, Check, CreditCard, EllipsisVertical, FileText, Hourglass, MessageCircle, PackageCheck, Phone, PhoneCall, Plus, RefreshCw, Search, Stethoscope, ThumbsDown, UserRoundSearch, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
+import { useAppointments } from "@/components/appointment-store"
+import { BookAppointmentDialog } from "@/components/book-appointment-dialog"
 import { useBranch } from "@/components/branch-context"
 import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
-import { PageHeader, StatCard } from "@/components/page-header"
-import { Badge } from "@/components/ui/badge"
+import { Nothing } from "@/components/modules/admin/dashboard-tiles"
+import { DeskButton, FOCUS } from "@/components/modules/admin/front-desk-tiles"
+import { EnrollDialog, ProposalDialog, type ProposalPrefill, withTax } from "@/components/modules/admin/proposal-dialogs"
+import { CollectDialog } from "@/components/modules/shared/bill-dialog"
+import { PatientAvatar } from "@/components/patient-avatar"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Progress } from "@/components/ui/progress"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  addDays,
-  appointments,
-  branchName,
-  inBranch,
-  packages,
-  patientName,
-  patients,
-  procedures,
-  staffName,
-  TODAY,
-} from "@/lib/data"
-import { formatINR, formatINRCompact, formatPercent, formatTime } from "@/lib/format"
+import { useClinicRecords, withSessionsUsed } from "@/components/use-clinic-records"
+import { usePatients } from "@/components/use-patients"
+import { changeProposal, useProposals } from "@/components/use-proposals"
+import { Pane } from "@/components/workbench"
+import { addDays, branchName, getPatient, inBranch, isSeveral, packages, procedureName, staffName, TODAY } from "@/lib/data"
+import { dayDiff } from "@/lib/data/seed"
+import { formatDateShort, formatINR, formatINRCompact, formatNumber, formatPercent } from "@/lib/format"
+import { isOpen, itemsText, LOST_REASONS, type OpenStage, type Proposal, type Sale, salesOf, whatsappOffer } from "@/lib/proposals"
+import type { PackageItem, Patient } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-type ProposalStage = "EMI Review" | "Quote Sent" | "Enrolled"
+type ColumnId = "lead" | OpenStage | "won" | "lost"
 
-interface ProposalItem {
-  id: string
-  patientId: string
+const COLUMNS: Record<ColumnId, { title: string; hint: string; icon: LucideIcon; bar: string; icons: string; card: string }> = {
+  lead: { title: "To propose", hint: "Consulted, no offer yet", icon: UserRoundSearch, bar: "bg-sky-500", icons: "text-sky-600 dark:text-sky-400", card: "border-l-sky-500" },
+  quoted: { title: "Quote sent", hint: "Waiting for an answer", icon: FileText, bar: "bg-primary", icons: "text-primary", card: "border-l-primary" },
+  thinking: { title: "Thinking it over", hint: "Spoke, not decided", icon: Hourglass, bar: "bg-amber-500", icons: "text-amber-600 dark:text-amber-400", card: "border-l-amber-500" },
+  emi: { title: "Arranging EMI", hint: "Wants to pay monthly", icon: CreditCard, bar: "bg-violet-500", icons: "text-violet-600 dark:text-violet-400", card: "border-l-violet-500" },
+  won: { title: "Enrolled", hint: "Bought in these days", icon: PackageCheck, bar: "bg-emerald-500", icons: "text-emerald-600 dark:text-emerald-400", card: "border-l-emerald-500" },
+  lost: { title: "Said no", hint: "Offered in these days", icon: ThumbsDown, bar: "bg-muted-foreground/50", icons: "text-muted-foreground", card: "border-l-muted-foreground/50" },
+}
+const STAGES: OpenStage[] = ["quoted", "thinking", "emi"]
+const EMI_MONTHS = 6
+/** Cards drawn in the first column; the search finds the others. */
+const LEADS_SHOWN = 40
+const START: DateRangeValue = { from: addDays(TODAY, -29), to: TODAY }
+
+interface Lead {
+  patient: Patient
   doctorId: string
-  branchId: string
-  time: string
-  packageName: string
-  subtitle: string
-  value: number
-  stage: ProposalStage
+  date: string
+  what: string
+  /** What the doctor wrote in the treatment plan. */
+  items?: PackageItem[]
+}
+
+function usePipeline(range: DateRangeValue) {
+  const { branch } = useBranch()
+  const { appointments } = useAppointments()
+  const { invoices, records, sessionsUsed } = useClinicRecords()
+  const patients = usePatients()
+  const all = useProposals()
+  return useMemo(() => {
+    const inRange = (date: string) => date >= range.from && date <= range.to
+    const proposals = inBranch(all, branch)
+    const owned = withSessionsUsed(packages, sessionsUsed)
+    const running = owned.filter((p) => p.usedSessions < p.totalSessions && p.validTill >= TODAY)
+    const people = new Map(patients.map((p) => [p.id, p]))
+
+    const consults = inBranch(appointments, branch)
+      .filter((a) => a.type === "Consultation" && a.status === "Completed" && inRange(a.date))
+      .sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))
+    const lastConsult = new Map<string, (typeof consults)[number]>()
+    for (const a of consults) if (!lastConsult.has(a.patientId)) lastConsult.set(a.patientId, a)
+
+    const plans = new Map(records.flatMap((r) => (r.kind === "plan" ? [[r.patientId, r] as const] : [])))
+    const taken = new Set([...running.map((p) => p.patientId), ...proposals.filter((p) => p.stage !== "won").map((p) => p.patientId)])
+    const leads = [...lastConsult.values()].flatMap((a): Lead[] => {
+      const patient = people.get(a.patientId)
+      if (!patient || taken.has(a.patientId)) return []
+      return [{ patient, doctorId: a.doctorId, date: a.date, what: procedureName(a.procedureId), items: plans.get(a.patientId)?.items }]
+    })
+    // Those the doctor already wrote a plan for are the easiest to offer something.
+    leads.sort((a, b) => Number(!!b.items) - Number(!!a.items))
+
+    const offered = proposals.filter((p) => inRange(p.createdOn))
+    const open = proposals.filter(isOpen).sort((a, b) => a.followUpOn.localeCompare(b.followUpOn))
+    const sales = salesOf(inBranch(owned, branch).filter((p) => inRange(p.purchasedOn)))
+    const booked = new Set(appointments.filter((a) => a.date >= TODAY && !["Cancelled", "No Show", "Completed"].includes(a.status)).map((a) => `${a.patientId}:${a.procedureId}`))
+    const renewals = inBranch(running, branch)
+      .filter((p) => (p.totalSessions - p.usedSessions <= 2 || p.validTill <= addDays(TODAY, 30)) && !open.some((o) => o.patientId === p.patientId))
+      .sort((a, b) => a.totalSessions - a.usedSessions - (b.totalSessions - b.usedSessions) || a.validTill.localeCompare(b.validTill))
+    const reached = new Set(offered.filter((p) => lastConsult.has(p.patientId)).map((p) => p.patientId)).size
+    return { consulted: lastConsult.size, reached, leads, offered, open, sales, booked, renewals, lost: offered.filter((p) => p.stage === "lost") }
+    // Packages sold are not passed, but every sale adds a bill.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, branch, appointments, invoices, records, sessionsUsed, patients, range])
+}
+
+const sum = (list: { price: number }[]) => list.reduce((n, p) => n + p.price, 0)
+const daysText = (n: number) => `${n} ${n === 1 ? "day" : "days"}`
+const dueText = (date: string) => (date < TODAY ? `${daysText(dayDiff(TODAY, date))} late` : date === TODAY ? "Today" : formatDateShort(date))
+
+/** The way from a consultation to a package, and the numbers that matter beside it. */
+function Journey({ data }: { data: ReturnType<typeof usePipeline> }) {
+  const { consulted, reached, offered, open, sales, lost } = data
+  const won = offered.filter((p) => p.stage === "won").length
+  const sold = sales.reduce((n, s) => n + s.amount, 0)
+  const due = open.filter((p) => p.followUpOn <= TODAY)
+  const steps = [
+    { label: "Consulted", value: formatNumber(consulted), note: "patients seen", icon: Stethoscope, look: "bg-white/8" },
+    { label: "Offered a package", value: formatNumber(offered.length), note: consulted ? `${formatPercent(reached / consulted)} of those consulted` : "no consultations", icon: FileText, look: "bg-white/14" },
+    { label: "Deciding now", value: formatNumber(open.length), note: `${formatINRCompact(sum(open))} on offer`, icon: Hourglass, look: "bg-white/20" },
+    { label: "Enrolled", value: formatNumber(sales.length), note: `${formatINRCompact(sold)} in packages`, icon: PackageCheck, look: "bg-[#9fe042] text-slate-900" },
+  ]
+  const facts = [
+    { label: "Follow-ups due", value: due.length, alert: due.some((p) => p.followUpOn < TODAY) },
+    { label: "Offers that ended in a yes", value: won + lost.length ? formatPercent(won / (won + lost.length)) : "—" },
+    { label: "Average package sold", value: sales.length ? formatINR(Math.round(sold / sales.length)) : "—" },
+    { label: "Said no", value: lost.length },
+  ]
+  return (
+    <section aria-label="From consultation to package" className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#0b1f38] via-[#153a66] to-[#2d5f9a] text-white shadow-lg shadow-primary/15">
+      <div aria-hidden className="pointer-events-none absolute -top-32 right-0 size-96 rounded-full bg-[#6bc3b6]/25 blur-3xl" />
+      <ol className="relative grid grid-cols-2 gap-2 p-4 max-md:p-3 md:grid-cols-4 md:gap-1.5">
+        {steps.map(({ label, value, note, icon: Icon, look }, i) => (
+          <li
+            key={label}
+            className={cn(
+              "flex min-w-0 items-center gap-3 py-3.5 pr-8 pl-5 max-md:rounded-xl max-md:px-3 max-md:py-2.5",
+              look,
+              // Arrows that fit into each other.
+              i === 0 ? "md:rounded-l-xl md:[clip-path:polygon(0_0,calc(100%-20px)_0,100%_50%,calc(100%-20px)_100%,0_100%)]" : i === 3 ? "md:-ml-4 md:rounded-r-xl md:pl-10 md:[clip-path:polygon(0_0,100%_0,100%_100%,0_100%,20px_50%)]" : "md:-ml-4 md:pl-10 md:[clip-path:polygon(0_0,calc(100%-20px)_0,100%_50%,calc(100%-20px)_100%,0_100%,20px_50%)]"
+            )}
+          >
+            <Icon className="size-6 shrink-0 opacity-80 max-lg:hidden" aria-hidden />
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-[13px] opacity-85">{label}</span>
+              <span className="block text-3xl font-semibold">{value}</span>
+              <span className="block truncate text-xs opacity-80">{note}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <dl className="relative grid grid-cols-2 gap-px border-t border-white/10 bg-white/10 md:grid-cols-4">
+        {facts.map((f) => (
+          <div key={f.label} className="flex items-baseline gap-2 bg-[#0b1f38]/45 px-5 py-2.5 max-md:flex-col-reverse max-md:gap-0">
+            <dd className={cn("text-lg font-semibold", f.alert && "text-amber-300")}>{f.value}</dd>
+            <dt className="truncate text-xs text-white/75">{f.label}</dt>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function CardShell({ look, dragId, children }: { look: string; dragId?: string; children: React.ReactNode }) {
+  return (
+    <li
+      draggable={!!dragId}
+      onDragStart={(e) => {
+        if (!dragId) return
+        e.dataTransfer.setData("text/plain", dragId)
+        e.dataTransfer.effectAllowed = "move"
+      }}
+      className={cn("space-y-2 rounded-xl border border-l-4 bg-card p-2.5 shadow-xs transition-shadow hover:shadow-md", look, dragId && "cursor-grab active:cursor-grabbing")}
+    >
+      {children}
+    </li>
+  )
+}
+
+function Who({ patient, note, base }: { patient: Patient; note: string; base: string }) {
+  return (
+    <Link href={`${base}/patients/${patient.id}`} draggable={false} className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md", FOCUS)}>
+      <PatientAvatar patient={patient} className="size-8" />
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate text-sm font-medium">{patient.name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{note}</span>
+      </span>
+    </Link>
+  )
+}
+
+function Contact({ proposal: p }: { proposal: Proposal }) {
+  const patient = getPatient(p.patientId)
+  const link = whatsappOffer(p, formatINR(withTax(p)))
+  if (!patient) return null
+  return (
+    <>
+      <Button size="icon-sm" variant="ghost" asChild>
+        <a href={`tel:${patient.phone.replace(/\s/g, "")}`} aria-label={`Call ${patient.name}`} title={patient.phone}>
+          <Phone />
+        </a>
+      </Button>
+      {link && (
+        <Button size="icon-sm" variant="ghost" asChild>
+          <a href={link} target="_blank" rel="noreferrer" aria-label={`Send the offer to ${patient.name} on WhatsApp`} title="Send the offer on WhatsApp">
+            <MessageCircle />
+          </a>
+        </Button>
+      )}
+    </>
+  )
+}
+
+const moveTo = (p: Proposal, stage: OpenStage) => {
+  if (p.stage === stage) return
+  const undo = changeProposal(p.id, { stage, lostReason: undefined })
+  toast.success(`${getPatient(p.patientId)?.name}: ${COLUMNS[stage].title}`, { action: { label: "Undo", onClick: undo } })
+}
+const followUpIn = (p: Proposal, days: number) => {
+  const undo = changeProposal(p.id, { followUpOn: addDays(TODAY, days) })
+  toast.success(`Next follow-up with ${getPatient(p.patientId)?.name} on ${formatDateShort(addDays(TODAY, days))}`, { action: { label: "Undo", onClick: undo } })
+}
+
+function OfferMenu({ proposal: p }: { proposal: Proposal }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label={`More for ${getPatient(p.patientId)?.name}`} className="-mr-1 shrink-0">
+          <EllipsisVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuLabel>Move to</DropdownMenuLabel>
+        {STAGES.filter((s) => s !== p.stage).map((s) => {
+          const Icon = COLUMNS[s].icon
+          return (
+            <DropdownMenuItem key={s} onSelect={() => moveTo(p, s)}>
+              <Icon /> {COLUMNS[s].title}
+            </DropdownMenuItem>
+          )
+        })}
+        {isOpen(p) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Follow up again</DropdownMenuLabel>
+            {[1, 3, 7].map((n) => (
+              <DropdownMenuItem key={n} onSelect={() => followUpIn(p, n)}>
+                <CalendarClock /> {n === 1 ? "Tomorrow" : `In ${n} days`}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Said no</DropdownMenuLabel>
+            {LOST_REASONS.map((r) => (
+              <DropdownMenuItem key={r} onSelect={() => sayNo(p, r)}>
+                <ThumbsDown /> {r}
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function sayNo(p: Proposal, lostReason?: string) {
+  const undo = changeProposal(p.id, { stage: "lost", lostReason })
+  toast.success(`${getPatient(p.patientId)?.name} said no`, { description: lostReason, action: { label: "Undo", onClick: undo } })
+}
+
+function OfferCard({ proposal: p, base, several, onEnroll }: { proposal: Proposal; base: string; several: boolean; onEnroll: () => void }) {
+  const patient = getPatient(p.patientId)
+  if (!patient) return null
+  const total = withTax(p)
+  return (
+    <CardShell look={COLUMNS[p.stage].card} dragId={p.id}>
+      <div className="flex items-start gap-1">
+        <Who patient={patient} base={base} note={several ? `${staffName(p.doctorId)} · ${branchName(p.branchId)}` : staffName(p.doctorId)} />
+        <OfferMenu proposal={p} />
+      </div>
+      <p className="line-clamp-2 text-[13px] leading-snug">{p.name}</p>
+      <p className="flex items-center justify-between gap-2">
+        <span className="font-semibold tabular-nums">{formatINR(p.price)}</span>
+        {isOpen(p) ? (
+          <span title="Next follow-up" className={cn("inline-flex h-5 items-center gap-1 rounded-full bg-muted px-2 text-[11px] font-medium text-muted-foreground", p.followUpOn === TODAY && "bg-amber-500/15 text-amber-700 dark:text-amber-300", p.followUpOn < TODAY && "bg-rose-500/12 text-rose-700 dark:text-rose-300")}>
+            <CalendarClock className="size-3" aria-hidden /> {dueText(p.followUpOn)}
+          </span>
+        ) : (
+          <span className="truncate text-xs text-muted-foreground">{p.lostReason}</span>
+        )}
+      </p>
+      {p.stage === "emi" && (
+        <p className="rounded-md bg-violet-500/10 px-2 py-1 text-xs text-violet-700 dark:text-violet-300">
+          About {formatINR(Math.ceil(total / EMI_MONTHS))} × {EMI_MONTHS} months
+        </p>
+      )}
+      {isOpen(p) && (
+        <div className="-mb-1 flex items-center gap-0.5 border-t pt-1.5">
+          <Contact proposal={p} />
+          <DeskButton className="ml-auto" variant="outline" onClick={onEnroll}>
+            <PackageCheck /> Enroll
+          </DeskButton>
+        </div>
+      )}
+    </CardShell>
+  )
+}
+
+function LeadCard({ lead: l, base, onPropose }: { lead: Lead; base: string; onPropose: () => void }) {
+  return (
+    <CardShell look={COLUMNS.lead.card} dragId={`lead:${l.patient.id}`}>
+      <Who patient={l.patient} base={base} note={`${formatDateShort(l.date)} · ${staffName(l.doctorId)}`} />
+      <p className={cn("line-clamp-2 text-[13px] leading-snug", !l.items && "text-muted-foreground")}>{l.items ? `Doctor's plan: ${itemsText(l.items)}` : l.what}</p>
+      <DeskButton variant="outline" className="w-full" onClick={onPropose}>
+        <Plus /> Make proposal
+      </DeskButton>
+    </CardShell>
+  )
+}
+
+function SaleCard({ sale: s, base, booked, onBook }: { sale: Sale; base: string; booked: Set<string>; onBook: (procedureId: string) => void }) {
+  const patient = getPatient(s.patientId)
+  if (!patient) return null
+  const used = s.parts.reduce((n, p) => n + p.usedSessions, 0)
+  const total = s.parts.reduce((n, p) => n + p.totalSessions, 0)
+  const left = s.parts.find((p) => p.usedSessions < p.totalSessions)
+  const next = s.parts.some((p) => booked.has(`${p.patientId}:${p.procedureId}`))
+  return (
+    <CardShell look={COLUMNS.won.card}>
+      <Who patient={patient} base={base} note={`Bought ${formatDateShort(s.date)}`} />
+      <p className="line-clamp-2 text-[13px] leading-snug">{s.parts.map((p) => p.name).join(" + ")}</p>
+      <p className="flex items-center justify-between gap-2">
+        <span className="font-semibold tabular-nums">{formatINR(s.amount)}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {used} of {total} done
+        </span>
+      </p>
+      {left &&
+        (next ? (
+          <p className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+            <Check className="size-3.5" aria-hidden /> Next session is booked
+          </p>
+        ) : (
+          <DeskButton variant="outline" className="w-full" onClick={() => onBook(left.procedureId)}>
+            <CalendarPlus /> {used ? "Book next session" : "Book first session"}
+          </DeskButton>
+        ))}
+    </CardShell>
+  )
+}
+
+function Column({ id, count, value, onDropCard, children }: { id: ColumnId; count: number; value?: number; onDropCard?: (cardId: string) => void; children: React.ReactNode }) {
+  const [over, setOver] = useState(false)
+  const { title, hint, icon: Icon, bar, icons } = COLUMNS[id]
+  return (
+    <section
+      aria-label={title}
+      onDragOver={(e) => {
+        if (!onDropCard) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        onDropCard?.(e.dataTransfer.getData("text/plain"))
+      }}
+      className={cn("flex h-[600px] w-64 shrink-0 flex-col overflow-hidden rounded-2xl border bg-muted/50 transition-colors xl:w-auto xl:min-w-0 xl:flex-1", over && "border-primary bg-primary/10")}
+    >
+      <span className={cn("h-1 shrink-0", bar)} aria-hidden />
+      <header className="flex shrink-0 items-center gap-2 px-3 py-2.5">
+        <Icon className={cn("size-4 shrink-0", icons)} aria-hidden />
+        <div className="min-w-0 flex-1 leading-tight">
+          <h3 className="truncate text-sm font-semibold">{title}</h3>
+          <p className="truncate text-xs text-muted-foreground">{value ? formatINRCompact(value) : hint}</p>
+        </div>
+        <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold tabular-nums shadow-xs">{formatNumber(count)}</span>
+      </header>
+      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pt-1 pb-2">
+        {children}
+        {!count && <li className="px-3 py-8 text-center text-sm text-muted-foreground">{onDropCard ? "Nothing here. Drag a card in." : "Nothing here."}</li>}
+      </ul>
+    </section>
+  )
 }
 
 export function PipelineDashboard({ base }: { base: string }) {
   const { branch } = useBranch()
-  const [stageFilter, setStageFilter] = useState<"all" | ProposalStage>("all")
-  const [showAll, setShowAll] = useState(false)
-  const [dateRange, setDateRange] = useState<DateRangeValue>({ from: addDays(TODAY, -29), to: TODAY })
-  const [stageOverrides, setStageOverrides] = useState<Record<string, ProposalStage>>({})
-  const [extraProposals, setExtraProposals] = useState<ProposalItem[]>([])
-  const [newOpen, setNewOpen] = useState(false)
-  const [newPkgName, setNewPkgName] = useState("6-Session Laser Hair Reduction")
-  const [newValue, setNewValue] = useState("42000")
+  const { invoices } = useClinicRecords()
+  const [range, setRange] = useState(START)
+  const [query, setQuery] = useState("")
+  const [showLost, setShowLost] = useState(false)
+  const [proposing, setProposing] = useState<ProposalPrefill | null>(null)
+  const [enrollingId, setEnrollingId] = useState("")
+  const [billId, setBillId] = useState("")
+  const [booking, setBooking] = useState<{ patientId: string; branchId: string; procedureId: string } | null>(null)
 
-  const consultAppts = useMemo(
-    () =>
-      inBranch(appointments, branch).filter(
-        (a) => a.date >= dateRange.from && a.date <= dateRange.to && a.type === "Consultation" && !["Cancelled", "No Show"].includes(a.status)
-      ),
-    [branch, dateRange]
-  )
+  const data = usePipeline(range)
+  const { open, booked, renewals } = data
+  const several = isSeveral(branch)
 
-  const proposals = useMemo(() => {
-    const pkgProcedures = procedures.filter((p) => p.price >= 4000)
-    const seeded: ProposalItem[] = inBranch(appointments, branch)
-      .filter((a) => a.date >= dateRange.from && a.date <= dateRange.to && !["Cancelled", "No Show"].includes(a.status))
-      .slice(0, 12)
-      .map((a, idx) => {
-        const proc = pkgProcedures[idx % pkgProcedures.length]
-        const stage: ProposalStage =
-          stageOverrides[a.id] ?? (idx % 3 === 0 ? "EMI Review" : idx % 3 === 1 ? "Enrolled" : "Quote Sent")
-        return {
-          id: a.id,
-          patientId: a.patientId,
-          doctorId: a.doctorId,
-          branchId: a.branchId,
-          time: a.start,
-          packageName: `${4 + (idx % 3) * 2}-Session ${proc.name}`,
-          subtitle: `${proc.category} Protocol · ${proc.duration} min`,
-          value: proc.price * (3 + (idx % 3)),
-          stage,
-        }
-      })
-    return [...extraProposals, ...seeded].map((p) => ({
-      ...p,
-      stage: stageOverrides[p.id] ?? p.stage,
-    }))
-  }, [branch, stageOverrides, extraProposals, dateRange])
+  const q = query.trim().toLowerCase()
+  const digits = q.replace(/\D/g, "")
+  const found = (patientId: string) => {
+    const p = getPatient(patientId)
+    return !q || (!!p && (p.name.toLowerCase().includes(q) || p.uhid.toLowerCase().includes(q) || (digits.length > 3 && p.phone.replace(/\D/g, "").includes(digits))))
+  }
+  const leads = data.leads.filter((l) => found(l.patient.id))
+  const offers = open.filter((p) => found(p.patientId))
+  const sales = data.sales.filter((s) => found(s.patientId))
+  const lost = data.lost.filter((p) => found(p.patientId))
+  const enrolling = open.find((p) => p.id === enrollingId)
+  const bill = invoices.find((i) => i.id === billId)
 
-  const filteredProposals = useMemo(
-    () => (stageFilter === "all" ? proposals : proposals.filter((p) => p.stage === stageFilter)),
-    [proposals, stageFilter]
-  )
-  const visibleProposals = showAll ? filteredProposals : filteredProposals.slice(0, 5)
+  const due = open.filter((p) => p.followUpOn <= TODAY)
+  const byDoctor = [...Map.groupBy(open, (p) => p.doctorId)].map(([id, list]) => ({ id, count: list.length, value: sum(list) })).sort((a, b) => b.value - a.value)
+  const most = Math.max(1, ...byDoctor.map((d) => d.value))
 
-  const totalProposedValue = proposals.reduce((s, p) => s + p.value, 0)
-  const enrolled = proposals.filter((p) => p.stage === "Enrolled")
-  const enrolledValue = enrolled.reduce((s, p) => s + p.value, 0)
-  const conversionRate = proposals.length ? enrolled.length / proposals.length : 0
-  const emiReviews = proposals.filter((p) => p.stage === "EMI Review")
-  const followUpsDue = proposals.filter((p) => p.stage !== "Enrolled")
-
-  const renewalsDue = useMemo(
-    () =>
-      inBranch(packages, branch)
-        .filter((p) => p.totalSessions - p.usedSessions === 1)
-        .slice(0, 4),
-    [branch]
-  )
-
-  const consultCompleted = consultAppts.filter((a) => a.status === "Completed").length
-  const consultInProgress = Math.max(0, consultAppts.length - consultCompleted)
-  const funnelConsulted = Math.max(48, consultAppts.length * 10)
-  const funnelQuoted = Math.round(funnelConsulted * 0.73)
-  const funnelEnrolled = Math.round(funnelConsulted * 0.45)
+  const propose = (l: Lead) => setProposing({ patientId: l.patient.id, doctorId: l.doctorId, items: l.items })
+  const drop = (to: OpenStage | "won" | "lost") => (cardId: string) => {
+    const lead = data.leads.find((l) => `lead:${l.patient.id}` === cardId)
+    // Somebody without an offer needs one first.
+    if (lead) return to !== "lost" && propose(lead)
+    const p = [...open, ...data.lost].find((x) => x.id === cardId)
+    if (!p || p.stage === to) return
+    if (to === "won") return isOpen(p) ? setEnrollingId(p.id) : undefined
+    if (to === "lost") return sayNo(p)
+    moveTo(p, to)
+  }
 
   return (
-    <>
-      <PageHeader
-        title="Consultation & Package Pipeline"
-        description={`${branch === "all" ? "All branches" : branchName(branch)} · Track post-consult treatment proposals, EMI plans, and package conversions`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <DateRangeFilter value={dateRange} onChange={setDateRange} />
-            <Badge variant="secondary" className="bg-emerald-500/15 px-3 py-1 text-emerald-700 dark:text-emerald-300">
-              Monthly Target: 78% achieved
-            </Badge>
-            <Button onClick={() => setNewOpen(true)}>
-              <Plus /> New Proposal
-            </Button>
-          </div>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Consults Assigned"
-          value={consultAppts.length}
-          icon={ClipboardCheck}
-          hint={`${consultCompleted} completed · ${consultInProgress} in progress`}
-        />
-        <StatCard
-          label="Packages Proposed"
-          value={formatINRCompact(totalProposedValue)}
-          icon={FileText}
-          tone="info"
-          hint={`${proposals.length} active proposals today`}
-        />
-        <StatCard
-          label="Conversions Today"
-          value={formatPercent(conversionRate, 1)}
-          icon={TrendingUp}
-          tone="success"
-          hint={`${enrolled.length} enrolled (${formatINRCompact(enrolledValue)})`}
-        />
-        <StatCard
-          label="Follow-Ups Due"
-          value={followUpsDue.length}
-          icon={Phone}
-          tone="warning"
-          hint={`${emiReviews.length} warm EMI inquiries`}
-        />
+    <div className="flex min-w-0 flex-col gap-4">
+      <h1 className="sr-only">Consultation and package pipeline</h1>
+      <div className="z-10 -my-2 flex flex-wrap items-center gap-2 rounded-b-2xl bg-background py-2 md:sticky md:top-14">
+        <DateRangeFilter value={range} onChange={setRange} />
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search the board" placeholder="Name, phone or UHID…" className="h-8 pl-8" />
+        </div>
+        <span className="flex-1 max-sm:hidden" />
+        <DeskButton variant="outline" aria-pressed={showLost} onClick={() => setShowLost((s) => !s)}>
+          <ThumbsDown /> {showLost ? "Hide who said no" : "Show who said no"}
+        </DeskButton>
+        <DeskButton onClick={() => setProposing({})}>
+          <Plus /> New proposal
+        </DeskButton>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>Active Treatment Proposals</CardTitle>
-                <CardDescription>Patients recommended multi-session protocols by MD Dermatologists</CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select value={stageFilter} onValueChange={(v) => setStageFilter(v as typeof stageFilter)}>
-                  <SelectTrigger size="sm" className="w-36">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All stages</SelectItem>
-                    <SelectItem value="EMI Review">EMI Review</SelectItem>
-                    <SelectItem value="Quote Sent">Quote Sent</SelectItem>
-                    <SelectItem value="Enrolled">Enrolled</SelectItem>
-                  </SelectContent>
-                </Select>
-                {filteredProposals.length > 5 && (
-                  <Button size="xs" variant="outline" onClick={() => setShowAll((v) => !v)}>
-                    {showAll ? "Show top 5" : `View all (${filteredProposals.length})`}
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="overflow-x-auto p-0">
-              <table className="w-full text-sm">
-                <thead className="border-y bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-2.5 text-left font-medium">Patient</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Recommended Package</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Value</th>
-                    <th className="px-4 py-2.5 text-left font-medium">Stage</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {visibleProposals.map((p) => (
-                    <tr key={p.id} className="hover:bg-muted/30">
-                      <td className="px-4 py-3">
-                        <Link href={`${base}/patients/${p.patientId}`} className="font-medium hover:underline">
-                          {patientName(p.patientId)}
-                        </Link>
-                        <p className="text-xs text-muted-foreground">
-                          {staffName(p.doctorId)} · {formatTime(p.time)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium">{p.packageName}</p>
-                        <p className="text-xs text-teal-700 dark:text-teal-400">{p.subtitle}</p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs font-medium tabular-nums">{formatINR(p.value)}</td>
-                      <td className="px-4 py-3">
-                        <Badge
-                          variant="secondary"
-                          className={cn(
-                            p.stage === "EMI Review" && "bg-teal-500/15 text-teal-700 dark:text-teal-300",
-                            p.stage === "Enrolled" && "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-                            p.stage === "Quote Sent" && "bg-muted text-muted-foreground"
-                          )}
-                        >
-                          {p.stage}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {p.stage === "EMI Review" && (
-                          <Button
-                            size="xs"
-                            onClick={() => {
-                              setStageOverrides((prev) => ({ ...prev, [p.id]: "Enrolled" }))
-                              toast.success(`Zero-cost EMI link sent to ${patientName(p.patientId)}`, {
-                                description: `${formatINR(p.value)} · Proposal marked Enrolled`,
-                              })
-                            }}
-                          >
-                            Send Link
-                          </Button>
-                        )}
-                        {p.stage === "Enrolled" && (
-                          <Button size="xs" variant="outline" asChild>
-                            <Link href={`${base}/appointments`}>Schedule #1</Link>
-                          </Button>
-                        )}
-                        {p.stage === "Quote Sent" && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() => {
-                              setStageOverrides((prev) => ({ ...prev, [p.id]: "EMI Review" }))
-                              toast.success(`Follow-up sent on WhatsApp to ${patientName(p.patientId)}`)
-                            }}
-                          >
-                            Follow Up
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
+      <Journey data={data} />
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Package Renewals Due (1 Session Remaining)</CardTitle>
-              <CardAction>
-                <Button variant="ghost" size="xs" asChild>
-                  <Link href={`${base}/packages`}>View all</Link>
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              {renewalsDue.map((pk, idx) => (
-                <div key={pk.id} className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 p-3">
-                  <div className="min-w-0">
-                    <Link href={`${base}/patients/${pk.patientId}`} className="truncate text-sm font-semibold hover:underline">
-                      {patientName(pk.patientId)}
-                    </Link>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {pk.name} ({pk.usedSessions}/{pk.totalSessions} used)
-                    </p>
-                  </div>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    className="shrink-0 bg-teal-500/15 text-teal-700 dark:text-teal-300"
-                    onClick={() =>
-                      toast.success(`Renewal quote sent to ${patientName(pk.patientId)}`, {
-                        description: `${pk.name} · 10% loyalty renewal bonus`,
-                      })
-                    }
-                  >
-                    {idx % 2 === 0 ? "Renewal" : "Maintenance"}
-                  </Button>
-                </div>
+      <div role="group" aria-label="Board" className="flex gap-3 overflow-x-auto pb-1">
+        <Column id="lead" count={leads.length}>
+          {leads.slice(0, LEADS_SHOWN).map((l) => (
+            <LeadCard key={l.patient.id} lead={l} base={base} onPropose={() => propose(l)} />
+          ))}
+          {leads.length > LEADS_SHOWN && <li className="px-3 py-2 text-center text-xs text-muted-foreground">{formatNumber(leads.length - LEADS_SHOWN)} more. Search to find someone.</li>}
+        </Column>
+        {STAGES.map((stage) => {
+          const cards = offers.filter((p) => p.stage === stage)
+          return (
+            <Column key={stage} id={stage} count={cards.length} value={sum(cards)} onDropCard={drop(stage)}>
+              {cards.map((p) => (
+                <OfferCard key={p.id} proposal={p} base={base} several={several} onEnroll={() => setEnrollingId(p.id)} />
               ))}
-              {renewalsDue.length === 0 && (
-                <p className="text-sm text-muted-foreground">No packages with 1 session remaining.</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+            </Column>
+          )
+        })}
+        <Column id="won" count={sales.length} value={sales.reduce((n, s) => n + s.amount, 0)} onDropCard={drop("won")}>
+          {sales.map((s) => (
+            <SaleCard key={s.id} sale={s} base={base} booked={booked} onBook={(procedureId) => setBooking({ patientId: s.patientId, branchId: s.branchId, procedureId })} />
+          ))}
+        </Column>
+        {showLost && (
+          <Column id="lost" count={lost.length} value={sum(lost)} onDropCard={drop("lost")}>
+            {lost.map((p) => (
+              <OfferCard key={p.id} proposal={p} base={base} several={several} onEnroll={() => setEnrollingId(p.id)} />
+            ))}
+          </Column>
+        )}
+      </div>
 
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Conversion Funnel (30d)</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {[
-                { label: "Consulted", count: funnelConsulted, pct: 100, suffix: "" },
-                { label: "Quoted", count: funnelQuoted, pct: 73, suffix: " (73%)" },
-                { label: "Enrolled", count: funnelEnrolled, pct: 45, suffix: " (45%)" },
-              ].map((step) => (
-                <div key={step.label} className="space-y-1.5">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">{step.label}</span>
-                    <span className="font-semibold tabular-nums">
-                      {step.count}
-                      {step.suffix}
-                    </span>
-                  </div>
-                  <Progress value={step.pct} className="h-2" />
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Priority Follow-Ups</CardTitle>
-              <CardAction>
-                <Button variant="ghost" size="xs" onClick={() => setStageFilter("Quote Sent")}>
-                  View all
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {followUpsDue.slice(0, 3).map((p, idx) => (
-                <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2.5">
-                  <div className="min-w-0">
-                    <Link href={`${base}/patients/${p.patientId}`} className="truncate text-sm font-medium hover:underline">
-                      {patientName(p.patientId)}
-                    </Link>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {p.packageName} · {formatINR(p.value)}
-                    </p>
-                  </div>
-                  <Button
-                    size="xs"
-                    onClick={() =>
-                      toast.success(
-                        idx % 2 === 0 ? `Calling ${patientName(p.patientId)}` : `WhatsApp quote resent to ${patientName(p.patientId)}`
-                      )
-                    }
-                  >
-                    {idx % 2 === 0 ? (
-                      <>
-                        <Phone className="size-3" /> Call
-                      </>
-                    ) : (
-                      <>
-                        <MessageCircle className="size-3" /> WhatsApp
-                      </>
-                    )}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Pane icon={PhoneCall} tone="rose" title="Follow up today" note={due.length ? `${due.length} to call, longest overdue first` : undefined} className="h-[380px]" bodyClassName="p-2">
+          <ul>
+            {due.map((p) => {
+              const patient = getPatient(p.patientId)
+              if (!patient) return null
+              return (
+                <li key={p.id} className="flex items-center gap-1 rounded-xl px-2 py-1.5 hover:bg-muted">
+                  <Who patient={patient} base={base} note={`${formatINRCompact(p.price)} · ${p.name}`} />
+                  <span className={cn("shrink-0 text-xs font-medium", p.followUpOn < TODAY ? "text-rose-700 dark:text-rose-400" : "text-amber-700 dark:text-amber-400")}>{dueText(p.followUpOn)}</span>
+                  <Contact proposal={p} />
+                  <Button size="icon-sm" variant="outline" aria-label={`Spoke to ${patient.name}, follow up in 3 days`} title="Spoke to them, follow up in 3 days" onClick={() => followUpIn(p, 3)}>
+                    <Check />
                   </Button>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+                </li>
+              )
+            })}
+          </ul>
+          {!due.length && <Nothing>Everyone has been followed up.</Nothing>}
+        </Pane>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <BadgeIndianRupee className="size-4 text-emerald-600" />
-                Zero-Cost EMI Approvals
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                {Math.max(2, emiReviews.length)} patient EMI applications approved today totaling{" "}
-                <span className="font-mono font-semibold text-sky-700 dark:text-sky-400">
-                  {formatINR(Math.max(76000, emiReviews.reduce((s, p) => s + p.value, 0)))}
+        <Pane icon={RefreshCw} tone="teal" title="Packages ending soon" note={renewals.length ? `${renewals.length} to renew, fewest sessions left first` : undefined} className="h-[380px]" bodyClassName="p-2">
+          <ul>
+            {renewals.map((k) => {
+              const patient = getPatient(k.patientId)
+              if (!patient) return null
+              return (
+                <li key={k.id} className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-muted">
+                  <Who patient={patient} base={base} note={`${k.totalSessions - k.usedSessions} left · till ${formatDateShort(k.validTill)} · ${k.name}`} />
+                  <DeskButton variant="outline" onClick={() => setProposing({ patientId: k.patientId, items: [{ procedureId: k.procedureId, sessions: k.totalSessions }] })}>
+                    Offer again
+                  </DeskButton>
+                </li>
+              )
+            })}
+          </ul>
+          {!renewals.length && <Nothing>No package is about to end.</Nothing>}
+        </Pane>
+
+        <Pane icon={Stethoscope} tone="violet" title="Open offers by doctor" note={`${formatINRCompact(sum(open))} waiting for a yes`} className="lg:max-xl:col-span-2 xl:h-[380px]" bodyClassName="flex flex-col gap-3 p-4">
+          {byDoctor.map((d) => (
+            <div key={d.id} className="space-y-1.5">
+              <p className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="truncate font-medium">{staffName(d.id)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {d.count} {d.count === 1 ? "offer" : "offers"} <b className="ml-1 text-sm font-semibold text-foreground">{formatINRCompact(d.value)}</b>
                 </span>
-                .
               </p>
-            </CardContent>
-          </Card>
-        </div>
+              <span className="block h-2 rounded-r bg-primary" style={{ width: `${(d.value / most) * 100}%` }} aria-hidden />
+            </div>
+          ))}
+          {!byDoctor.length && <Nothing>No open offers.</Nothing>}
+        </Pane>
       </div>
 
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>New Treatment Proposal</DialogTitle>
-            <DialogDescription>Log a multi-session package recommendation for follow-up &amp; EMI conversion.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <Input value={newPkgName} onChange={(e) => setNewPkgName(e.target.value)} placeholder="Package name" />
-            <Input type="number" value={newValue} onChange={(e) => setNewValue(e.target.value)} placeholder="Proposal value (₹)" />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNewOpen(false)}>Cancel</Button>
-            <Button
-              onClick={() => {
-                const samplePatient = inBranch(patients, branch)[0] ?? patients[0]
-                setExtraProposals((prev) => [
-                  {
-                    id: `PROP-${prev.length + 1}`,
-                    patientId: samplePatient.id,
-                    doctorId: "ST-001",
-                    branchId: samplePatient.branchId,
-                    time: "13:15",
-                    packageName: newPkgName,
-                    subtitle: "Custom Protocol · Counselling",
-                    value: Math.max(1000, Number(newValue) || 42000),
-                    stage: "Quote Sent",
-                  },
-                  ...prev,
-                ])
-                setNewOpen(false)
-                toast.success("Proposal added to pipeline")
-              }}
-            >
-              Add Proposal
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+      {proposing && <ProposalDialog prefill={proposing} branch={branch} onOpenChange={(o) => !o && setProposing(null)} />}
+      {enrolling && (
+        <EnrollDialog
+          proposal={enrolling}
+          onOpenChange={(o) => !o && setEnrollingId("")}
+          onSold={(sold) => {
+            setEnrollingId("")
+            setBillId(sold.id)
+          }}
+        />
+      )}
+      {bill && <CollectDialog invoice={bill} onOpenChange={(o) => !o && setBillId("")} />}
+      {booking && <BookAppointmentDialog key={`${booking.patientId}${booking.procedureId}`} trigger={null} open onOpenChange={(o) => !o && setBooking(null)} branchId={booking.branchId} initialPatientId={booking.patientId} initialProcedureId={booking.procedureId} />}
+    </div>
   )
 }

@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { addDays, branches, CURRENT_USERS, getBranch, NOW_TIME, patientPackages, procedures, staff, TODAY } from "@/lib/data"
+import { addDays, branches, CURRENT_USERS, firstBranchId, getBranch, isOffered, NOW_TIME, patientPackages, priceAt, procedures, staff, TODAY } from "@/lib/data"
 import { addMinutes } from "@/lib/data/seed"
 import { formatDate, formatINR, formatTime, initials, weekday } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -38,7 +38,7 @@ function dayLabel(date: string) {
 
 export function BookingFlow() {
   const { addAppointment, findConflicts } = useAppointments()
-  const [branchId, setBranchId] = useState("BR-MUM")
+  const [branchId, setBranchId] = useState(firstBranchId)
   const [category, setCategory] = useState("All")
   const [procedureId, setProcedureId] = useState("PR-09")
   const [doctorId, setDoctorId] = useState("")
@@ -47,7 +47,7 @@ export function BookingFlow() {
 
   const proc = procedures.find((p) => p.id === procedureId)!
   const branch = getBranch(branchId)!
-  const procOptions = procedures.filter((p) => p.active && (category === "All" || p.category === category))
+  const procOptions = procedures.filter((p) => isOffered(p, branchId) && (category === "All" || p.category === category))
   const branchDoctors = staff.filter((s) => s.branchId === branchId && s.role === "doctor")
   const capable = branchDoctors.filter((d) => d.procedures?.includes(procedureId))
   const doctorList = capable.length ? capable : branchDoctors
@@ -140,6 +140,7 @@ export function BookingFlow() {
               value={branchId}
               onValueChange={(v) => {
                 setBranchId(v)
+                if (!isOffered(proc, v)) setProcedureId(procedures.find((p) => isOffered(p, v))?.id ?? procedureId)
                 setDoctorId("")
                 setSlot("")
               }}
@@ -190,7 +191,7 @@ export function BookingFlow() {
                     </p>
                     <p className="flex items-center gap-1 text-sm">
                       <IndianRupee className="size-3.5 text-muted-foreground" />
-                      <span className="font-medium">{formatINR(proc.roomType === "Consultation" ? d.fee ?? proc.price : proc.price)}</span>
+                      <span className="font-medium">{formatINR(proc.roomType === "Consultation" ? d.fee ?? priceAt(proc, branchId) : priceAt(proc, branchId))}</span>
                       <span className="text-muted-foreground">{proc.roomType === "Consultation" ? "consultation fee at clinic" : `for ${proc.name}`}</span>
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -301,7 +302,7 @@ export function BookingFlow() {
                   <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Clock className="size-4" /> {slot ? `${dayLabel(date)}, ${formatTime(slot)}` : "Pick a time slot"}
                   </span>
-                  <span className="font-semibold">{pkg ? "Package" : formatINR(proc.price)}</span>
+                  <span className="font-semibold">{pkg ? "Package" : formatINR(priceAt(proc, branchId))}</span>
                 </div>
                 {pkg && (
                   <Badge variant="secondary" className="gap-1">

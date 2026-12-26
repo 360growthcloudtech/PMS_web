@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { branchName, getPatient, getProcedure, getRoom, patientPackages, staffName } from "@/lib/data"
+import { branchName, getPatient, getProcedure, getRoom, patientPackages, priceAt, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
 import type { Appointment, AppointmentStatus } from "@/lib/types"
 
@@ -91,7 +91,7 @@ export function AppointmentSheet({
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-lg bg-muted/40 p-3">
                   <p className="text-xs text-muted-foreground">Price</p>
-                  <p className="font-semibold">{formatINR(proc.price)}</p>
+                  <p className="font-semibold">{formatINR(priceAt(proc, a.branchId))}</p>
                 </div>
                 <div className="rounded-lg bg-muted/40 p-3">
                   <p className="text-xs text-muted-foreground">Package</p>
@@ -113,6 +113,11 @@ export function AppointmentSheet({
                     <Button size="sm" variant="outline" onClick={() => toast.success("Reminder sent on WhatsApp")}>
                       <MessageCircle /> Remind
                     </Button>
+                    {a.date <= TODAY && (a.status === "Booked" || a.status === "Confirmed") && (
+                      <Button size="sm" variant="outline" onClick={() => change("No Show")}>
+                        Did not come
+                      </Button>
+                    )}
                     <Button size="sm" variant="outline" className="text-destructive" onClick={() => change("Cancelled")}>
                       Cancel
                     </Button>

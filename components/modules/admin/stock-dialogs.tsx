@@ -11,7 +11,7 @@ import { FormDialog, inDialog } from "@/components/form-dialog"
 import { ItemIcon } from "@/components/modules/admin/item-icon"
 import { newId, saveItem, stockIn, stockOut, useClinicSetup } from "@/components/use-clinic-setup"
 import { Button } from "@/components/ui/button"
-import { branchName, inBranch, TODAY } from "@/lib/data"
+import { branchName, inBranch, isSeveral, oneBranchOf, TODAY } from "@/lib/data"
 import { formatDate, formatINR } from "@/lib/format"
 import { type CatalogItem, DRUG_FORMS, drugForm, ITEM_CATALOG } from "@/lib/item-catalog"
 import { availableStock, isExpired, ITEM_TYPES, stockKey, takeStock, typeOf, type ItemType } from "@/lib/stock"
@@ -60,7 +60,7 @@ export function ItemDialog({ item, name: startName = "", branchId, onClose, onSa
   const [form, setForm] = useState({
     name: start?.name ?? startName,
     sku: item?.sku ?? "",
-    branchId: item?.branchId ?? branchId ?? (branch === "all" ? branchList[0].id : branch),
+    branchId: item?.branchId ?? branchId ?? (oneBranchOf(branch)),
     supplier: item?.supplier ?? "",
     price: (item?.price || "") as number | string,
     gst: item?.gst == null ? null : String(item.gst),
@@ -247,7 +247,7 @@ const ROW = "grid grid-cols-2 items-center gap-2 px-3 lg:grid-cols-[minmax(0,1.7
 export function StockInDialog({ item, onClose }: { item?: InventoryItem; onClose: () => void }) {
   const { inventory } = useClinicSetup()
   const { branch, branchList } = useBranch()
-  const [at, setAt] = useState(item?.branchId ?? (branch === "all" ? branchList[0].id : branch))
+  const [at, setAt] = useState(item?.branchId ?? (oneBranchOf(branch)))
   const [type, setType] = useState<"All" | ItemType>("All")
   const [search, setSearch] = useState("")
   const [supplier, setSupplier] = useState(item?.supplier ?? "")
@@ -294,7 +294,7 @@ export function StockInDialog({ item, onClose }: { item?: InventoryItem; onClose
       <FormDialog className="sm:max-w-[min(72rem,calc(100vw-2rem))] md:h-[min(42rem,calc(100dvh-2rem))]" bodyClassName="flex flex-col space-y-0 p-0 md:flex-row md:overflow-hidden" icon={PackagePlus} title="Add stock" description="Choose items on the left, then enter what came in" problem={problem} submit="Update stock" onSubmit={save} onClose={onClose}>
         <aside className="flex shrink-0 flex-col border-b bg-muted/30 max-md:h-72 md:w-72 md:border-r md:border-b-0">
           <div className="space-y-2 p-3 pb-2">
-            {branch === "all" && <Select size="xs" aria-label="Branch" allowDeselect={false} data={branchList.map((b) => ({ value: b.id, label: b.name }))} value={at} onChange={(v) => v && setAt(v)} comboboxProps={inDialog} />}
+            {isSeveral(branch) && <Select size="xs" aria-label="Branch" allowDeselect={false} data={branchList.map((b) => ({ value: b.id, label: b.name }))} value={at} onChange={(v) => v && setAt(v)} comboboxProps={inDialog} />}
             <div role="group" aria-label="Type" className="flex rounded-lg border bg-card p-0.5">
               {(["All", ...Object.keys(ITEM_TYPES)] as (typeof type)[]).map((t) => (
                 <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={cn("h-6 flex-1 rounded-md px-1.5 text-xs! text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", type === t && "bg-primary font-medium text-primary-foreground hover:text-primary-foreground")}>
@@ -351,7 +351,7 @@ export function StockInDialog({ item, onClose }: { item?: InventoryItem; onClose
                 <li key={l.id} className={cn(ROW, "py-2.5")}>
                   <div className="min-w-0 leading-tight max-lg:col-span-2">
                     <p className="text-[13px] font-semibold">{i?.name}</p>
-                    <p className="text-xs text-muted-foreground">{i && [i.drug?.strength, branch === "all" && branchName(i.branchId)].filter(Boolean).join(" · ")}</p>
+                    <p className="text-xs text-muted-foreground">{i && [i.drug?.strength, isSeveral(branch) && branchName(i.branchId)].filter(Boolean).join(" · ")}</p>
                   </div>
                   <NumberInput size="xs" aria-label="Quantity" {...whole} hideControls placeholder="0" rightSection={<span className="truncate pr-2 text-xs text-muted-foreground">{i?.unit}</span>} rightSectionWidth={52} rightSectionPointerEvents="none" value={l.qty} onChange={(v) => setLine(l.id, { qty: v })} />
                   <TextInput size="xs" aria-label="Batch number" placeholder={isDrug(i?.category) ? "Batch no." : "Optional"} value={l.batch} onChange={(e) => setLine(l.id, { batch: e.currentTarget.value })} />
@@ -397,12 +397,12 @@ export function StockInDialog({ item, onClose }: { item?: InventoryItem; onClose
   )
 }
 
-export function StockOutDialog({ item: initial, onClose }: { item?: InventoryItem; onClose: () => void }) {
+export function StockOutDialog({ item: initial, type: startType = "Sold", onClose }: { item?: InventoryItem; type?: StockMove["type"]; onClose: () => void }) {
   const { inventory } = useClinicSetup()
   const { branch } = useBranch()
   const items = inBranch(inventory, branch).filter((i) => i.stock > 0)
   const [key, setKey] = useState(initial?.stock ? stockKey(initial) : null)
-  const [type, setType] = useState<StockMove["type"]>("Sold")
+  const [type, setType] = useState<StockMove["type"]>(startType)
   const [batchNo, setBatchNo] = useState("")
   const [qty, setQty] = useState<number | string>("")
   const [note, setNote] = useState("")
@@ -426,7 +426,7 @@ export function StockOutDialog({ item: initial, onClose }: { item?: InventoryIte
 
   return (
     <FormDialog className="sm:max-w-lg" icon={PackageMinus} title="Consume stock" description="Sold, used, expired or returned" problem={problem} submit="Consume stock" onSubmit={save} onClose={onClose}>
-      <Select label="Item" required searchable placeholder="Choose an item" nothingFoundMessage="Nothing in stock with this name" data={itemOptions(items, branch === "all")} value={key} onChange={(v) => { setKey(v); setBatchNo("") }} comboboxProps={inDialog} />
+      <Select label="Item" required searchable placeholder="Choose an item" nothingFoundMessage="Nothing in stock with this name" data={itemOptions(items, isSeveral(branch))} value={key} onChange={(v) => { setKey(v); setBatchNo("") }} comboboxProps={inDialog} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label="Reason" allowDeselect={false} data={OUT_TYPES} value={type} onChange={(v) => v && setType(v as StockMove["type"])} comboboxProps={inDialog} />
         <NumberInput label="Quantity" required {...whole} description={item && max ? `${max} ${item.unit} available` : undefined} inputWrapperOrder={["label", "input", "description"]} value={qty} onChange={setQty} />

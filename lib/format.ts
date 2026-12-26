@@ -28,6 +28,9 @@ export function formatDateShort(date: string) {
   return `${d} ${MONTHS[m - 1]}`
 }
 
+/** "2026-10" → "Oct 2026" */
+export const formatMonth = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
+
 export function weekday(date: string) {
   return WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]
 }

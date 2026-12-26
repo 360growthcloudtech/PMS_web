@@ -5,6 +5,7 @@ import { Select } from "@mantine/core"
 import { Link2, Printer } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
+import { inFilter } from "@/lib/data"
 import { useBranch } from "@/components/branch-context"
 import { BrandLogo } from "@/components/brand-logo"
 import { PrintSheet } from "@/components/print-sheet"
@@ -48,7 +49,7 @@ export function SelfRegistrationDialog({ children }: { children: React.ReactNode
   const { branch: current, branchList } = useBranch()
   const [picked, setPicked] = useState<string | null>(null)
   const active = branchList.filter((b) => b.status === "Active")
-  const branch = active.find((b) => b.id === picked) ?? active.find((b) => b.id === current) ?? active[0]
+  const branch = active.find((b) => b.id === picked) ?? active.find((b) => inFilter(b.id, current)) ?? active[0]
   if (!branch) return null
   const link = linkFor(branch)
 

@@ -5,7 +5,9 @@ import { defaultAccess, type StaffAccess } from "@/lib/access"
 import { BILL_TEMPLATE, type BillTemplate } from "@/lib/bill-template"
 import { CHAT_TEMPLATES, type ChatTemplate } from "@/lib/chat-templates"
 import { CONSENT_TEMPLATES, LETTERHEAD, OVERALL_ID, type ConsentTemplate, type ConsentUse, type Letterhead } from "@/lib/consent-form"
+import { type ClinicTargets, TARGETS } from "@/lib/targets"
 import type { Staff } from "@/lib/types"
+import { SUPPORT_QUERIES, type SupportQuery, WA_TEMPLATES, type WaTemplate } from "@/lib/whatsapp"
 
 export interface CalendarSettings {
   /** First column of the week view. */
@@ -24,7 +26,11 @@ interface ClinicSettings {
   /** Logo and address on every consent form. */
   letterhead: Letterhead
   chatTemplates: ChatTemplate[]
+  waTemplates: WaTemplate[]
+  supportQueries: SupportQuery[]
   bill: BillTemplate
+  /** Monthly targets of each clinic. */
+  targets: ClinicTargets[]
   /** `${branchId}:${cleanup id}` of storage clean-ups already done. */
   cleaned: string[]
 }
@@ -36,7 +42,10 @@ let state: ClinicSettings = {
   consentUse: "treatment",
   letterhead: LETTERHEAD,
   chatTemplates: CHAT_TEMPLATES,
+  waTemplates: WA_TEMPLATES,
+  supportQueries: SUPPORT_QUERIES,
   bill: BILL_TEMPLATE,
+  targets: TARGETS,
   cleaned: [],
 }
 const listeners = new Set<() => void>()
@@ -69,6 +78,12 @@ export function saveConsentForm(form: ConsentTemplate) {
 }
 
 export const saveChatTemplate = (t: ChatTemplate) => saveSettings({ chatTemplates: put(state.chatTemplates, t) })
+
+export const saveTargets = (t: ClinicTargets) => saveSettings({ targets: put(state.targets, t) })
+
+export const switchWaTemplate = (id: string, enabled: boolean) => saveSettings({ waTemplates: state.waTemplates.map((t) => (t.id === id ? { ...t, enabled } : t)) })
+
+export const sendSupportQuery = (q: SupportQuery) => saveSettings({ supportQueries: [...state.supportQueries, q] })
 
 /** Both return a function that puts the list back. */
 export function removeConsentForm(id: string) {

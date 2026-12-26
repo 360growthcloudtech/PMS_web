@@ -24,8 +24,8 @@ export const categoryColors = () => Object.fromEntries(["Consultation", ...categ
 const STAFF_COLORS = ["#e57380", "#6fa37a", "#e8935c", "#5d7a2e", "#ec7fae", "#b08575", "#5b8fc7", "#d1a552"]
 
 /** Doctors and therapists of a branch, each with a stable calendar colour. */
-export function branchTeam(branchId: string) {
-  const team = staff.filter((s) => s.branchId === branchId && (s.role === "doctor" || s.role === "therapist"))
+export function branchTeam(branchId: string, everyone = staff) {
+  const team = everyone.filter((s) => s.branchId === branchId && (s.role === "doctor" || s.role === "therapist"))
   return team.map((s, i) => ({ ...s, color: STAFF_COLORS[i % STAFF_COLORS.length] }))
 }
 

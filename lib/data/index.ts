@@ -19,9 +19,10 @@ import {
   photos,
   prescriptions,
 } from "./generated"
-import { branches, inventory, ORGANISATION, procedures, rooms, staff, templates } from "./master"
+import { branches, inventory, ORGANISATION, procedures, rooms, staff } from "./master"
 import { addDays, TODAY } from "./seed"
 import { dayDiff } from "./seed"
+import { formatDate } from "@/lib/format"
 
 export {
   appointments,
@@ -46,7 +47,6 @@ export {
   procedures,
   rooms,
   staff,
-  templates,
   TODAY,
 }
 export { NOW_TIME } from "./generated"
@@ -104,6 +104,17 @@ export function putProcedure(p: (typeof procedures)[number]) {
   put(procedures, p, (x) => x.id === p.id)
   procedureMap.set(p.id, p)
 }
+/** Use `updateBranch`, `addRoom` and the others from components/branch-context, which also update open screens. */
+export function putBranch(b: (typeof branches)[number]) {
+  put(branches, b, (x) => x.id === b.id)
+  branchMap.set(b.id, b)
+}
+export function putRoom(r: (typeof rooms)[number]) {
+  put(rooms, r, (x) => x.id === r.id)
+  roomMap.set(r.id, r)
+}
+/** Stays findable by id, for past visits. */
+export const deleteRoom = (id: string) => rooms.splice(0, rooms.length, ...rooms.filter((r) => r.id !== id))
 export const putInventoryItem = (i: (typeof inventory)[number]) => put(inventory, i, (x) => x.id === i.id && x.branchId === i.branchId)
 export const staffLeaves: StaffLeave[] = []
 export const doctorOptions = (branchId: string) => staff.filter((s) => s.role === "doctor" && s.branchId === branchId).map((d) => ({ value: d.id, label: d.name }))
@@ -117,12 +128,28 @@ export const getInventoryItem = (id: string, branchId: string) =>
 export const patientName = (id: string) => patientMap.get(id)?.name ?? "Unknown"
 export const staffName = (id?: string) => (id ? staffMap.get(id)?.name ?? "—" : "—")
 export const procedureName = (id: string) => procedureMap.get(id)?.name ?? "—"
+/** Where screens start when no single branch is chosen. */
+export const firstBranchId = () => (branches.find((b) => b.status === "Active") ?? branches[0]).id
+/** A branch can have its own price for a treatment. */
+export const priceAt = (p: Pick<(typeof procedures)[number], "id" | "price">, branchId: string) => branchMap.get(branchId)?.prices?.[p.id] ?? p.price
+export const isOffered = (p: Pick<(typeof procedures)[number], "id" | "active">, branchId: string) => p.active && !branchMap.get(branchId)?.notOffered?.includes(p.id)
 export const branchName = (id: string) => branchMap.get(id)?.name ?? "—"
 
-/** `"all"` means every branch (super admin / group view). */
-export type BranchFilter = string | "all"
-export const inBranch = <T extends { branchId: string }>(items: T[], branch: BranchFilter) =>
-  branch === "all" ? items : items.filter((i) => i.branchId === branch)
+export const ZONES: Zone[] = ["North", "South", "East", "West"]
+/** What the pages show: "all" for every branch, "zone:West" for the branches of a zone, or the id of one branch. */
+export type BranchFilter = string
+export const zoneFilter = (zone: Zone): BranchFilter => `zone:${zone}`
+const zoneOf = (filter: BranchFilter) => (filter.startsWith("zone:") ? (filter.slice(5) as Zone) : undefined)
+/** Whether the filter can cover more than one branch. */
+export const isSeveral = (filter: BranchFilter) => filter === "all" || !!zoneOf(filter)
+export const inFilter = (branchId: string, filter: BranchFilter) => {
+  const zone = zoneOf(filter)
+  return filter === "all" || (zone ? branchMap.get(branchId)?.zone === zone : branchId === filter)
+}
+export const filterName = (filter: BranchFilter) => (filter === "all" ? "All branches" : zoneOf(filter) ? `${zoneOf(filter)} zone` : branchName(filter))
+/** The branch to start with where only one can be used, such as a new bill. */
+export const oneBranchOf = (filter: BranchFilter) => (isSeveral(filter) ? (branches.find((b) => b.status === "Active" && inFilter(b.id, filter))?.id ?? firstBranchId()) : filter)
+export const inBranch = <T extends { branchId: string }>(items: T[], branch: BranchFilter) => (branch === "all" ? items : items.filter((i) => inFilter(i.branchId, branch)))
 
 export const doctors = staff.filter((s) => s.role === "doctor")
 export const therapists = staff.filter((s) => s.role === "therapist")
@@ -363,7 +390,7 @@ export function productSalesReport(branch: BranchFilter, from = addDays(TODAY, -
     if (inv.date < from || inv.date > to) continue
     for (const item of inv.items) {
       if (item.category !== "Product") continue
-      const key = branch === "all" ? `${item.description}::${inv.branchId}` : item.description
+      const key = isSeveral(branch) ? `${item.description}::${inv.branchId}` : item.description
       const existing = map.get(key) ?? {
         product: item.description,
         branchId: inv.branchId,
@@ -399,7 +426,7 @@ export function misReport(branch: BranchFilter, granularity: "monthly" | "weekly
   }
 
   if (granularity === "daily") {
-    const span = Math.min(45, Math.max(1, dayDiff(to, from) + 1))
+    const span = Math.max(1, dayDiff(to, from) + 1)
     return Array.from({ length: span }, (_, i) => {
       const d = addDays(from, i)
       const dayAppts = branchAppts.filter((a) => a.date === d)
@@ -437,11 +464,12 @@ export function misReport(branch: BranchFilter, granularity: "monthly" | "weekly
   }
 
   // Monthly
-  const months = [
-    { key: "2026-08", label: "Aug 2026" },
-    { key: "2026-09", label: "Sep 2026" },
-    { key: "2026-10", label: "Oct 2026 (MTD)" },
-  ]
+  const months: { key: string; label: string }[] = []
+  for (let key = from.slice(0, 7); key <= to.slice(0, 7); ) {
+    const [y, m] = key.split("-").map(Number)
+    months.push({ key, label: formatDate(`${key}-01`).slice(2) + (key === TODAY.slice(0, 7) ? " (MTD)" : "") })
+    key = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`
+  }
   return months.map((m) => {
     const mAppts = branchAppts.filter((a) => a.date.startsWith(m.key))
     const mInv = branchInv.filter((inv) => inv.date.startsWith(m.key))
@@ -455,78 +483,6 @@ export function misReport(branch: BranchFilter, granularity: "monthly" | "weekly
       avgTicket: mInv.length ? Math.round(revenue / mInv.length) : 0,
     }
   })
-}
-
-/** #9 Zone-wise dashboard: North, South, West, East with Treatment, Product & Session Target vs Achievement */
-export function zoneTargetVsAchievement(from = addDays(TODAY, -29), to = TODAY) {
-  const zones: Zone[] = ["North", "South", "West", "East"]
-  const baseTargets: Record<Zone, { treatmentTarget: number; productTarget: number; sessionTarget: number }> = {
-    North: { treatmentTarget: 950000, productTarget: 120000, sessionTarget: 220 },
-    South: { treatmentTarget: 900000, productTarget: 110000, sessionTarget: 210 },
-    West: { treatmentTarget: 1200000, productTarget: 150000, sessionTarget: 260 },
-    East: { treatmentTarget: 650000, productTarget: 85000, sessionTarget: 150 },
-  }
-
-  return zones.map((zone) => {
-    const zoneBranchIds = new Set(branches.filter((b) => b.zone === zone).map((b) => b.id))
-    let treatmentAchieved = 0
-    let productAchieved = 0
-    for (const inv of invoices) {
-      if (inv.date < from || inv.date > to || !zoneBranchIds.has(inv.branchId)) continue
-      for (const item of inv.items) {
-        if (item.category === "Product") productAchieved += item.qty * item.rate
-        else treatmentAchieved += item.qty * item.rate
-      }
-    }
-    const sessionAchieved = appointments.filter(
-      (a) => zoneBranchIds.has(a.branchId) && a.date >= from && a.date <= to && a.status === "Completed"
-    ).length
-
-    // Provide realistic baseline for East if no seeded transactions exist yet for BR-KOL
-    if (zone === "East" && treatmentAchieved === 0) {
-      treatmentAchieved = 512000
-      productAchieved = 68500
-    }
-    const finalSessions = zone === "East" && sessionAchieved === 0 ? 124 : sessionAchieved
-    const t = baseTargets[zone]
-    return {
-      zone,
-      branches: branches.filter((b) => b.zone === zone).map((b) => b.name).join(", "),
-      treatmentTarget: t.treatmentTarget,
-      treatmentAchieved,
-      treatmentPct: treatmentAchieved / t.treatmentTarget,
-      productTarget: t.productTarget,
-      productAchieved,
-      productPct: productAchieved / t.productTarget,
-      sessionTarget: t.sessionTarget,
-      sessionAchieved: finalSessions,
-      sessionPct: finalSessions / t.sessionTarget,
-    }
-  })
-}
-
-/** #10 Clinic Manager view: Target vs Achievement by 10 Market Buckets + Session Target vs Achievement */
-export function managerTargetsByBucket(branchId: string, from = addDays(TODAY, -29), to = TODAY) {
-  const achievedByBucket: Record<string, number> = Object.fromEntries(MARKET_BUCKETS.map((b) => [b, 0]))
-  for (const inv of invoices) {
-    if (inv.branchId !== branchId || inv.date < from || inv.date > to) continue
-    for (const item of inv.items) {
-      achievedByBucket[marketBucketFor(item.description, item.category)] += item.qty * item.rate
-    }
-  }
-  const rows = MARKET_BUCKETS.map((bucket, idx) => {
-    const achieved = achievedByBucket[bucket]
-    const target = Math.max(45000, Math.round((achieved > 0 ? achieved * (1.05 + (idx % 3) * 0.08) : 75000) / 1000) * 1000)
-    return { bucket, target, achieved, variance: achieved - target, pct: target ? achieved / target : 0 }
-  })
-  const sessionAchieved = appointments.filter((a) => a.branchId === branchId && a.date >= from && a.date <= to && a.status === "Completed").length
-  const sessionTarget = Math.max(120, Math.round(sessionAchieved * 1.12))
-  return {
-    rows,
-    sessionTarget,
-    sessionAchieved,
-    sessionPct: sessionTarget ? sessionAchieved / sessionTarget : 0,
-  }
 }
 
 /** #11 Dermatologist view: Target vs Achievement by 10 Market Buckets */

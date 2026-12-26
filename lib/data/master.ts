@@ -2,7 +2,6 @@
 import type {
   Branch,
   InventoryItem,
-  MessageTemplate,
   Procedure,
   Room,
   Staff,
@@ -28,7 +27,7 @@ export const branches: Branch[] = [
     address: "2nd Floor, Linking Road, Bandra West, Mumbai 400050",
     phone: "+91 22 4890 1201",
     manager: "Rahul Verma",
-    openingHours: "09:00 – 20:00",
+    hours: weekOf({ start: "09:00", end: "20:00" }, 0, 6),
     status: "Active",
   },
   {
@@ -40,7 +39,7 @@ export const branches: Branch[] = [
     address: "E-14, South Extension Part II, New Delhi 110049",
     phone: "+91 11 4170 3302",
     manager: "Priya Nair",
-    openingHours: "10:00 – 20:00",
+    hours: weekOf({ start: "10:00", end: "20:00" }, 0, 6),
     status: "Active",
   },
   {
@@ -52,7 +51,7 @@ export const branches: Branch[] = [
     address: "100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru 560038",
     phone: "+91 80 4562 7703",
     manager: "Karthik Rao",
-    openingHours: "09:30 – 19:30",
+    hours: weekOf({ start: "09:30", end: "19:30" }, 0, 6),
     status: "Active",
   },
   {
@@ -64,7 +63,7 @@ export const branches: Branch[] = [
     address: "Lane 6, North Main Road, Koregaon Park, Pune 411001",
     phone: "+91 20 4011 8804",
     manager: "Sneha Kulkarni",
-    openingHours: "10:00 – 19:00",
+    hours: weekOf({ start: "10:00", end: "19:00" }, 0, 6),
     status: "Onboarding",
   },
   {
@@ -76,7 +75,7 @@ export const branches: Branch[] = [
     address: "18, Park Street, Taltala, Kolkata 700016",
     phone: "+91 33 4022 9905",
     manager: "Anirban Sen",
-    openingHours: "10:00 – 19:30",
+    hours: weekOf({ start: "10:00", end: "19:30" }, 0, 6),
     status: "Active",
   },
 ]
@@ -231,17 +230,3 @@ export const inventory: InventoryItem[] = branches.slice(0, 3).flatMap((b, bi) =
     )
   })
 )
-
-export const templates: MessageTemplate[] = [
-  { id: "TP-01", name: "appointment_confirmation", category: "Utility", trigger: "Appointment booked", body: "Hi {{1}}, your appointment for {{2}} with {{3}} is confirmed on {{4}} at {{5}}, {{6}} branch. Reply 1 to reschedule.", status: "Approved", language: "English", enabled: true, sent: 4820, delivered: 4766, read: 4310 },
-  { id: "TP-02", name: "appointment_reminder_24h", category: "Utility", trigger: "24 hours before appointment", body: "Reminder: {{1}}, you have an appointment tomorrow at {{2}} with {{3}}. Please arrive 10 minutes early.", status: "Approved", language: "English", enabled: true, sent: 4512, delivered: 4470, read: 3988 },
-  { id: "TP-03", name: "appointment_cancellation", category: "Utility", trigger: "Appointment cancelled", body: "Hi {{1}}, your appointment on {{2}} has been cancelled. Book again anytime: {{3}}", status: "Approved", language: "English", enabled: true, sent: 612, delivered: 604, read: 520 },
-  { id: "TP-04", name: "diet_chart_shared", category: "Utility", trigger: "Diet chart issued after visit", body: "Hi {{1}}, Dr. {{2}} has shared your personalised diet chart. View it here: {{3}}", status: "Approved", language: "English", enabled: true, sent: 1380, delivered: 1371, read: 1202 },
-  { id: "TP-05", name: "invoice_with_loyalty", category: "Utility", trigger: "Bill generated", body: "Thank you {{1}}! Invoice {{2}} for ₹{{3}}: {{4}}. You earned {{5}} loyalty points. Balance: {{6}} points.", status: "Approved", language: "English", enabled: true, sent: 3904, delivered: 3871, read: 3420 },
-  { id: "TP-06", name: "payment_reminder", category: "Utility", trigger: "Pending balance > 3 days", body: "Hi {{1}}, a balance of ₹{{2}} is pending against invoice {{3}}. Pay securely: {{4}}", status: "Approved", language: "English", enabled: true, sent: 842, delivered: 829, read: 688 },
-  { id: "TP-07", name: "review_request", category: "Marketing", trigger: "2 hours after visit completed", body: "Hi {{1}}, how was your visit with {{2}} today? Rate us in 10 seconds: {{3}}", status: "Approved", language: "English", enabled: true, sent: 2950, delivered: 2911, read: 2304 },
-  { id: "TP-08", name: "package_balance_update", category: "Utility", trigger: "Package session deducted", body: "Hi {{1}}, 1 session of {{2}} was used today. Sessions remaining: {{3}} of {{4}}.", status: "Approved", language: "English", enabled: true, sent: 1766, delivered: 1750, read: 1540 },
-  { id: "TP-09", name: "portal_login_otp", category: "Authentication", trigger: "Patient portal login", body: "{{1}} is your Skinfinity Derma login code. It expires in 5 minutes. Do not share it.", status: "Approved", language: "English", enabled: true, sent: 5210, delivered: 5198, read: 5011 },
-  { id: "TP-10", name: "diwali_offer_2026", category: "Marketing", trigger: "Manual campaign", body: "Glow this Diwali ✨ Flat 20% off on HydraFacial & Laser packages till 31 Oct. Book: {{1}}", status: "Pending", language: "English", enabled: false, sent: 0, delivered: 0, read: 0 },
-  { id: "TP-11", name: "appointment_confirmation_hi", category: "Utility", trigger: "Appointment booked (Hindi)", body: "नमस्ते {{1}}, {{2}} के लिए आपकी अपॉइंटमेंट {{4}} को {{5}} बजे कन्फर्म है।", status: "Rejected", language: "Hindi", enabled: false, sent: 0, delivered: 0, read: 0 },
-]

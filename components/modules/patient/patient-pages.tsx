@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
+import { useClinicRecords } from "@/components/use-clinic-records"
 import { ChatPanel } from "@/components/chat-panel"
 import { ClinicalPhotoTile } from "@/components/clinical-photo"
 import { BookingFlow } from "@/components/modules/patient/booking"
@@ -472,7 +473,7 @@ export function PatientBilling() {
         ))}
       </div>
       <DataGrid rowData={rows} columnDefs={cols} autoHeight hideSearch onRowClicked={setPreview} />
-      <InvoicePreview invoice={preview} onOpenChange={(o) => !o && setPreview(null)} />
+      <InvoicePreview self invoice={preview} onOpenChange={(o) => !o && setPreview(null)} />
     </>
   )
 }
@@ -490,7 +491,8 @@ const LOYALTY_COLS: ColDef<LoyaltyTxn>[] = [
 
 export function PatientLoyalty() {
   const patient = getPatient(PATIENT_ID)!
-  const ledger = patientLoyalty(PATIENT_ID)
+  const { loyalty } = useClinicRecords()
+  const ledger = useMemo(() => [...loyalty.filter((l) => l.patientId === PATIENT_ID).reverse(), ...patientLoyalty(PATIENT_ID)], [loyalty])
   const tier = patient.loyaltyPoints >= 3000 ? "Platinum" : patient.loyaltyPoints >= 1000 ? "Gold" : "Silver"
   const nextTier = tier === "Silver" ? 1000 : 3000
   return (

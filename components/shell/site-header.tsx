@@ -6,6 +6,8 @@ import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { Bell, CircleAlert, CircleCheck, Info, MessagesSquare, Search } from "lucide-react"
 import { useAppointments } from "@/components/appointment-store"
 import { useBranch } from "@/components/branch-context"
+import { BranchScopeSelect } from "@/components/branch-scope-select"
+import { useCurrentUser } from "@/components/current-user"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,13 +19,11 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { unreadFor, useChat } from "@/components/use-chat"
 import { usePatients } from "@/components/use-patients"
-import { CURRENT_USERS, inBranch, notifications } from "@/lib/data"
+import { inBranch, inFilter, notifications } from "@/lib/data"
 import { pagesOf, type PortalConfig } from "@/lib/navigation"
 
 function PageTitle({ portal }: { portal: PortalConfig }) {
@@ -37,23 +37,10 @@ function PageTitle({ portal }: { portal: PortalConfig }) {
 
 function BranchSwitcher() {
   const { branch, setBranch, allowAll, branchList } = useBranch()
-  return (
-    <Select value={branch} onValueChange={setBranch}>
-      <SelectTrigger size="sm" className="w-52 max-sm:hidden">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {allowAll && <SelectItem value="all">All branches</SelectItem>}
-        {branchList
-          .filter((b) => b.status === "Active")
-          .map((b) => (
-            <SelectItem key={b.id} value={b.id}>
-              {b.name} · {b.city}
-            </SelectItem>
-          ))}
-      </SelectContent>
-    </Select>
-  )
+  // A doctor works in one branch and sees only their own patients.
+  const isDoctor = useCurrentUser().role === "doctor"
+  if (isDoctor) return null
+  return <BranchScopeSelect className="w-52 max-sm:hidden" value={branch} onChange={setBranch} groups={allowAll} branches={branchList.filter((b) => b.status === "Active")} />
 }
 
 function GlobalSearch({ portal }: { portal: PortalConfig }) {
@@ -72,9 +59,6 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
     document.addEventListener("keydown", onKey)
     return () => document.removeEventListener("keydown", onKey)
   }, [])
-
-  const patientBase =
-    portal.key === "doctor" ? "/doctor/patients" : "/super-admin/patients"
 
   return (
     <>
@@ -117,7 +101,7 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
                       value={`${p.name} ${p.uhid} ${p.phone}`}
                       onSelect={() => {
                         setOpen(false)
-                        router.push(`${patientBase}/${p.id}`)
+                        router.push(`${portal.base}/patients/${p.id}`)
                       }}
                     >
                       <span>{p.name}</span>
@@ -139,7 +123,7 @@ function useUnreadChats(portal: PortalConfig) {
   const patients = usePatients()
   const { branch } = useBranch()
   const { appointments } = useAppointments()
-  const user = CURRENT_USERS[portal.key]
+  const user = useCurrentUser()
   if (portal.key === "patient") {
     const unread = unreadFor(chat, "patient", user.id)
     return unread.length ? [{ id: user.id, name: "Your clinic", text: unread.at(-1)!.text, count: unread.length, href: "/patient/chat" }] : []
@@ -147,7 +131,7 @@ function useUnreadChats(portal: PortalConfig) {
   const unread = unreadFor(chat, "clinic").reverse()
   return [...new Set(unread.map((m) => m.patientId))].flatMap((id) => {
     const patient = patients.find((p) => p.id === id)
-    const mine = portal.key === "doctor" ? appointments.some((a) => a.patientId === id && a.doctorId === user.id) : branch === "all" || patient?.branchId === branch
+    const mine = user.role === "doctor" ? appointments.some((a) => a.patientId === id && a.doctorId === user.id) : inFilter(patient?.branchId ?? "", branch)
     if (!patient || !mine) return []
     const theirs = unread.filter((m) => m.patientId === id)
     return [{ id, name: patient.name, text: theirs[0].text, count: theirs.length, href: `${portal.base}/patients/${id}?tab=chat` }]
@@ -159,10 +143,10 @@ function Notifications({ portal }: { portal: PortalConfig }) {
   const waiting = chats.reduce((n, c) => n + c.count, 0)
   const [open, setOpen] = useState(false)
   const icon = { info: Info, warning: CircleAlert, success: CircleCheck }
-  const tone = { info: "text-sky-600", warning: "text-amber-600", success: "text-emerald-600" }
+  const tone = { info: "bg-sky-500/10 text-sky-600", warning: "bg-amber-500/10 text-amber-600", success: "bg-emerald-500/10 text-emerald-600" }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label={waiting ? `Notifications, ${waiting} unread chat messages` : "Notifications"} className="relative">
           <Bell />
           {waiting > 0 ? (
@@ -171,40 +155,58 @@ function Notifications({ portal }: { portal: PortalConfig }) {
             <span className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
           )}
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between px-4 py-3">
-          <span className="text-sm font-semibold">Notifications</span>
-          <Badge variant="secondary">{notifications.length + chats.length} new</Badge>
-        </div>
-        <Separator />
-        <div className="max-h-[70dvh] divide-y overflow-y-auto">
-          {chats.map((c) => (
-            <Link key={c.id} href={c.href} onClick={() => setOpen(false)} className="flex gap-3 bg-primary/5 px-4 py-3 outline-none hover:bg-primary/10 focus-visible:bg-primary/10">
-              <MessagesSquare className="mt-0.5 size-4 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="text-sm font-medium">Message from {c.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{c.text}</p>
+      </SheetTrigger>
+      {/* Slides in over its whole width, without the usual fade. */}
+      <SheetContent className="gap-0 duration-350 ease-[cubic-bezier(0.32,0.72,0,1)] data-[side=right]:w-full data-[side=right]:sm:max-w-md data-open:fade-in-100! data-open:slide-in-from-right-full! data-closed:fade-out-100! data-closed:slide-out-to-right-full!">
+        <SheetHeader className="shrink-0 border-b bg-muted/50 py-3.5 pr-12">
+          <SheetTitle className="flex items-center gap-2 font-semibold">
+            Notifications <Badge variant="secondary">{notifications.length + chats.length} new</Badge>
+          </SheetTitle>
+          <SheetDescription className="sr-only">Unread messages and clinic updates</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {chats.length > 0 && (
+            <section>
+              <h3 className="px-4 pt-4 pb-1 text-xs font-medium text-muted-foreground">Messages</h3>
+              <div className="divide-y">
+                {chats.map((c) => (
+                  <Link key={c.id} href={c.href} onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-3 outline-none hover:bg-primary/5 focus-visible:bg-primary/10">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                      <MessagesSquare className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block text-sm font-medium">Message from {c.name}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground">{c.text}</span>
+                    </span>
+                    {c.count > 1 && <Badge>{c.count}</Badge>}
+                  </Link>
+                ))}
               </div>
-              {c.count > 1 && <Badge>{c.count}</Badge>}
-            </Link>
-          ))}
-          {notifications.map((n) => {
-            const Icon = icon[n.kind]
-            return (
-              <div key={n.id} className="flex gap-3 px-4 py-3">
-                <Icon className={`mt-0.5 size-4 shrink-0 ${tone[n.kind]}`} />
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium">{n.title}</p>
-                  <p className="text-xs text-muted-foreground">{n.description}</p>
-                  <p className="text-[11px] text-muted-foreground">{n.time}</p>
-                </div>
-              </div>
-            )
-          })}
+            </section>
+          )}
+          <section>
+            <h3 className="px-4 pt-4 pb-1 text-xs font-medium text-muted-foreground">Updates</h3>
+            <div className="divide-y">
+              {notifications.map((n) => {
+                const Icon = icon[n.kind]
+                return (
+                  <div key={n.id} className="flex gap-3 px-4 py-3">
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${tone[n.kind]}`}>
+                      <Icon className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-sm font-medium">{n.title}</p>
+                      <p className="text-xs text-muted-foreground">{n.description}</p>
+                      <p className="text-[11px] text-muted-foreground">{n.time}</p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
         </div>
-      </PopoverContent>
-    </Popover>
+      </SheetContent>
+    </Sheet>
   )
 }
 

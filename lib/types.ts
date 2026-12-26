@@ -52,20 +52,16 @@ export interface Branch {
   address: string
   phone: string
   manager: string
-  openingHours: string
+  hours: WeekHours
+  /** Only active branches take bookings and show in the branch list. */
   status: "Active" | "Onboarding" | "Inactive"
   email?: string
   gstin?: string
   whatsappNumber?: string
-  /** Per-day opening hours; falls back to `openingHours` when absent. */
-  hours?: BranchHours[]
-}
-
-export interface BranchHours {
-  day: "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun"
-  open: string
-  close: string
-  closed: boolean
+  /** Treatment prices that differ here, by procedure id. */
+  prices?: Record<string, number>
+  /** Procedure ids this branch does not do. */
+  notOffered?: string[]
 }
 
 /** How patients can be seen: at the clinic, by video, or either. */
@@ -251,16 +247,41 @@ export interface PatientPackage {
   purchasedOn: string
   validTill: string
   amount: number
+  /** The ready package it was sold as. A plan with several treatments gives the patient one of these for each; only the first has this. */
+  planId?: string
+}
+
+export interface PackageItem {
+  procedureId: string
+  sessions: number
+}
+
+/** A ready package the clinic sells. */
+export interface PackagePlan {
+  id: string
+  name: string
+  items: PackageItem[]
+  /** Before tax. */
+  price: number
+  /** How long the patient has to use it. */
+  months: number
+  active: boolean
+  /** Empty: every branch. */
+  branchIds?: string[]
+  notes?: string
 }
 
 export interface LoyaltyTxn {
   id: string
   patientId: string
   date: string
-  type: "Earned" | "Redeemed" | "Bonus" | "Expired"
+  /** "Adjusted" is a change made by staff; `reference` then holds the reason. */
+  type: "Earned" | "Redeemed" | "Bonus" | "Expired" | "Adjusted"
   points: number
   reference: string
   balance: number
+  /** Staff who made the change. */
+  byId?: string
 }
 
 export interface InventoryItem {
@@ -425,20 +446,6 @@ export interface DietChart {
   meals: { time: string; items: string }[]
 }
 
-export interface MessageTemplate {
-  id: string
-  name: string
-  category: "Utility" | "Marketing" | "Authentication"
-  trigger: string
-  body: string
-  status: "Approved" | "Pending" | "Rejected"
-  language: string
-  enabled: boolean
-  sent: number
-  delivered: number
-  read: number
-}
-
 export interface MessageLog {
   id: string
   templateId: string
@@ -458,7 +465,8 @@ export interface Feedback {
   rating: number
   comment: string
   sentToGoogle: boolean
-  status: "New" | "Reviewed" | "Actioned"
+  /** New until the clinic approves (Active) or rejects (Inactive) it; others see only active ones. */
+  status: "New" | "Active" | "Inactive"
 }
 
 export interface Attendance {

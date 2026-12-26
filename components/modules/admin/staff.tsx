@@ -18,7 +18,7 @@ import { accessOf, useClinicSettings } from "@/components/use-clinic-settings"
 import { useClinicSetup } from "@/components/use-clinic-setup"
 import { BigButton, OneScreen, StatStrip, type Stat } from "@/components/workbench"
 import { presetOf, type StaffAccess } from "@/lib/access"
-import { addDays, branchName, inBranch, procedureName, TODAY } from "@/lib/data"
+import { addDays, branchName, inBranch, isSeveral, procedureName, TODAY } from "@/lib/data"
 import { formatDateShort, formatINR, formatTime, initials, ROLE_LABELS } from "@/lib/format"
 import { hoursLines, hoursSummary, modeOf, shiftText, VISIT_MODES } from "@/lib/schedule"
 import type { Role, Staff } from "@/lib/types"
@@ -172,12 +172,12 @@ export function StaffModule() {
     () => [
       { field: "name", minWidth: 215, flex: 1.6, pinned: "left", cellRenderer: NameCell, getQuickFilterText: (p) => `${p.data.name} ${p.data.speciality ?? ""} ${ROLE_LABELS[p.data.role]}` },
       { field: "role", valueFormatter: (p) => ROLE_LABELS[p.value], hide: true, context: { exportHidden: true } },
-      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: branch !== "all", minWidth: 122 },
+      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: !isSeveral(branch), minWidth: 122 },
       { field: "phone", headerName: "Mobile", minWidth: 148 },
       { colId: "hours", headerName: "Working hours", valueGetter: (p) => p.data && hoursText(p.data), cellRenderer: HoursCell, tooltipValueGetter: (p) => p.data && hoursText(p.data), minWidth: 125 },
       { headerName: "Access", valueGetter: (p) => p.data && (p.data.access.login ? presetOf(p.data.access.levels) : "No access"), cellRenderer: AccessCell, minWidth: 130 },
       { field: "lastSeen", headerName: "Last active", minWidth: 145, sortable: false },
-      { headerName: "Alerts", hide: branch === "all", valueGetter: (p) => (p.data && alertText(p.data) !== "Off" ? `${alertText(p.data)[0]} on` : "Off"), minWidth: 90, headerTooltip: "How many kinds of messages they get: bookings, the day's schedule, chats", tooltipValueGetter: (p) => p.data && alertText(p.data) },
+      { headerName: "Alerts", hide: isSeveral(branch), valueGetter: (p) => (p.data && alertText(p.data) !== "Off" ? `${alertText(p.data)[0]} on` : "Off"), minWidth: 90, headerTooltip: "How many kinds of messages they get: bookings, the day's schedule, chats", tooltipValueGetter: (p) => p.data && alertText(p.data) },
       { field: "status", cellRenderer: StatusCell, minWidth: 95 },
       {
         colId: "view",

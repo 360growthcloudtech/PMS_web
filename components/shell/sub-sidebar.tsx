@@ -12,11 +12,8 @@ export function SubSidebar({ portal }: { portal: PortalConfig }) {
   const parent = portal.nav.flatMap((g) => g.items).find((i) => i.children?.some((c) => within(c.href)))
   if (!parent) return null
   return (
-    <nav aria-label={parent.title} className="shrink-0 border-b bg-card/70 lg:w-56 lg:border-r lg:border-b-0 print:hidden">
+    <nav aria-label={parent.title} className="shrink-0 border-b bg-card/70 lg:w-56 lg:rounded-bl-xl lg:border-r lg:border-b-0 print:hidden">
       <div className="lg:sticky lg:top-14 lg:p-3">
-        <p className="flex items-center gap-2 px-2 pt-1 pb-3 text-sm font-semibold max-lg:hidden">
-          <parent.icon className="size-4 text-primary" /> {parent.title}
-        </p>
         <ul className="flex gap-1 max-lg:overflow-x-auto max-lg:p-2 lg:flex-col">
           {parent.children?.map((c) => (
             <li key={c.href}>

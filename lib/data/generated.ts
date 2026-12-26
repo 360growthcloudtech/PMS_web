@@ -20,7 +20,7 @@ import type {
   Prescription,
 } from "@/lib/types"
 import { DIET_GOALS, DIET_TITLES, STANDARD_MEALS } from "@/lib/diet"
-import { branches, procedures, rooms, staff, templates } from "./master"
+import { branches, procedures, rooms, staff } from "./master"
 import { addDays, addMinutes, createRng, pad, TODAY, toMinutes } from "./seed"
 
 /** The fixed "current time" on TODAY used to derive live appointment status. */
@@ -473,7 +473,7 @@ export const messageLog: MessageLog[] = recentAppts
 const COMMENTS = {
   good: ["Dr. was very patient and explained everything clearly.", "Super clean clinic and on-time appointment!", "Visible results after just 3 sessions. Loved the staff.", "The therapist was gentle and professional.", "Booking via WhatsApp was so convenient."],
   mid: ["Good treatment, but waiting time was 25 minutes.", "Results are okay, expected a bit more.", "Billing took longer than expected."],
-  bad: ["Had to wait almost an hour despite appointment.", "Felt the package pricing was not explained well."],
+  bad: ["Had to wait almost an hour despite appointment.", "Felt the package pricing was not explained well.", "I reached 10 minutes early but was seen 50 minutes late, and nobody at the desk told me why. The treatment itself was fine, but please call patients when the doctor is running late."],
 }
 
 export const feedback: Feedback[] = completed
@@ -491,7 +491,7 @@ export const feedback: Feedback[] = completed
       rating,
       comment,
       sentToGoogle: rating === 5 && rng.chance(0.7),
-      status: rating <= 3 ? rng.pick(["New", "Actioned"] as const) : rng.pick(["Reviewed", "New"] as const),
+      status: rating <= 3 ? rng.pick(["New", "Inactive"] as const) : rng.pick(["Active", "New"] as const),
     }
   })
   .reverse()
@@ -557,4 +557,3 @@ export const notifications: AppNotification[] = [
   { id: "NF-4", title: "New 1★ feedback", description: "A patient flagged long waiting time at South Extension.", time: "2 hrs ago", kind: "warning" },
 ]
 
-export { templates }

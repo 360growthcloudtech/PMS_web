@@ -1,7 +1,7 @@
 "use client"
 
 // Reusable AG Grid cell renderers and value formatters.
-import type { GridOptions, ICellRendererParams, ValueFormatterParams } from "ag-grid-community"
+import type { ColDef, GridOptions, ICellRendererParams, ValueFormatterParams } from "ag-grid-community"
 import { PatientAvatar } from "@/components/patient-avatar"
 import { StatusBadge } from "@/components/status-badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -69,6 +69,20 @@ export function PatientIdCell({ value }: ICellRendererParams) {
       </div>
     </div>
   )
+}
+
+const nameAndId = (id: string) => {
+  const p = getPatient(id)
+  return p ? `${p.name} (${p.uhid})` : ""
+}
+/** The patient of a row that has a `patientId`; search, sorting and the CSV use the name. */
+export const PATIENT_ID_COLUMN: ColDef<{ patientId: string }> = {
+  field: "patientId",
+  headerName: "Patient",
+  cellRenderer: PatientIdCell,
+  valueFormatter: (p) => nameAndId(p.value),
+  getQuickFilterText: (p) => nameAndId(p.value),
+  comparator: (a, b) => nameAndId(a).localeCompare(nameAndId(b)),
 }
 
 export function TagsCell({ value }: ICellRendererParams) {

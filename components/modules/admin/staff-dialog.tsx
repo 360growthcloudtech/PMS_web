@@ -8,7 +8,7 @@ import { useBranch } from "@/components/branch-context"
 import { FormDialog, inDialog } from "@/components/form-dialog"
 import { HoursEditor } from "@/components/hours-editor"
 import { newId, saveStaff, useClinicSetup } from "@/components/use-clinic-setup"
-import { TODAY } from "@/lib/data"
+import { oneBranchOf, TODAY } from "@/lib/data"
 import { ROLE_LABELS } from "@/lib/format"
 import { DEFAULT_SHIFT, hoursProblem, weekOf } from "@/lib/schedule"
 import type { Role, Staff } from "@/lib/types"
@@ -22,7 +22,7 @@ export function StaffDialog({ person, role: initialRole = "doctor", onClose }: {
   const [form, setForm] = useState({
     name: person?.name ?? "",
     role: person?.role ?? initialRole,
-    branchId: person?.branchId ?? (branch === "all" ? branchList[0].id : branch),
+    branchId: person?.branchId ?? (oneBranchOf(branch)),
     phone: person?.phone.replace(/^\+91\s*/, "") ?? "",
     email: person?.email ?? "",
     speciality: person?.speciality ?? "",

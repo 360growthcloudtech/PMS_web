@@ -54,6 +54,10 @@ export interface DataGridProps<T> {
   pageSize?: number
   searchPlaceholder?: string
   exportName?: string
+  /** Shown at the start of the toolbar. */
+  title?: React.ReactNode
+  /** Stays at the bottom while the rows scroll, and is part of the CSV. */
+  totalRow?: Partial<T>
   toolbar?: React.ReactNode
   toolbarClassName?: string
   /** Extra row between the toolbar and the table, e.g. filter chips. */
@@ -73,6 +77,8 @@ export function DataGrid<T>({
   pageSize = 20,
   searchPlaceholder = "Search…",
   exportName,
+  title,
+  totalRow,
   toolbar,
   toolbarClassName,
   subToolbar,
@@ -91,20 +97,21 @@ export function DataGrid<T>({
 
   // Next keeps a page's state when you leave it, but the grid is rebuilt on return
   // from the props of its first render. Hand it the current ones again.
-  const latest = useRef({ rowData, columnDefs, quickFilter })
+  const pinnedBottomRowData = useMemo(() => (totalRow ? [totalRow] : undefined), [totalRow])
+  const latest = useRef({ rowData, columnDefs, quickFilter, pinnedBottomRowData })
   useLayoutEffect(() => {
-    latest.current = { rowData, columnDefs, quickFilter }
-  }, [rowData, columnDefs, quickFilter])
+    latest.current = { rowData, columnDefs, quickFilter, pinnedBottomRowData }
+  }, [rowData, columnDefs, quickFilter, pinnedBottomRowData])
   const handleGridReady = useCallback((e: GridReadyEvent<T>) => {
     const now = latest.current
-    e.api.updateGridOptions({ rowData: now.rowData, columnDefs: now.columnDefs, quickFilterText: now.quickFilter })
+    e.api.updateGridOptions({ rowData: now.rowData, columnDefs: now.columnDefs, quickFilterText: now.quickFilter, pinnedBottomRowData: now.pinnedBottomRowData })
   }, [])
 
   const exportCsv = useCallback(() => {
     gridRef.current?.api.exportDataAsCsv({
       fileName: `${exportName ?? "export"}.csv`,
       // Some columns are shown inside another cell but still belong in the file.
-      columnKeys: gridRef.current.api.getColumns()?.filter((c) => c.getColId() !== "view" && (c.isVisible() || c.getColDef().context?.exportHidden)),
+      columnKeys: gridRef.current.api.getColumns()?.filter((c) => c.getColId() !== "view" && !c.getColId().startsWith("ag-Grid") && (c.isVisible() || c.getColDef().context?.exportHidden)),
     })
   }, [exportName])
 
@@ -119,8 +126,9 @@ export function DataGrid<T>({
 
   return (
     <div className={cn("flex flex-col gap-3", fill && "min-h-0 flex-1", className)}>
-      {(!hideSearch || toolbar || exportName) && (
+      {(!hideSearch || title || toolbar || exportName) && (
         <div className={cn("flex flex-wrap items-center gap-2", toolbarClassName)}>
+          {title}
           {!hideSearch && (
             <div className="relative w-full max-w-xs">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -150,6 +158,7 @@ export function DataGrid<T>({
           theme={gridTheme}
           rowData={rowData}
           columnDefs={columnDefs}
+          pinnedBottomRowData={pinnedBottomRowData}
           defaultColDef={defaultColDef}
           quickFilterText={quickFilter}
           pagination={!autoHeight}

@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
-import { DoctorToday } from "@/components/modules/doctor/doctor-today"
+import { DoctorDashboard } from "@/components/modules/doctor/doctor-dashboard"
 
 export const metadata: Metadata = { title: "Today" }
 
 export default function Page() {
-  return <DoctorToday />
+  return <DoctorDashboard base="/doctor" />
 }

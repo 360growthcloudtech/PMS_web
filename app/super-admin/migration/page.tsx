@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { MigrationPage } from "@/components/modules/super-admin/super-admin-pages"
+import { MigrationPage } from "@/components/modules/super-admin/migration"
 
 export const metadata: Metadata = { title: "Data migration" }
 

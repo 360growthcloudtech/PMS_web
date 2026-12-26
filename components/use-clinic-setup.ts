@@ -1,9 +1,11 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
-import { CURRENT_USERS, inventory, procedures, putInventoryItem, putProcedure, putStaff, staff, staffLeaves, TODAY } from "@/lib/data"
+import { inventory, procedures, putInventoryItem, putProcedure, putStaff, staff, staffLeaves, TODAY } from "@/lib/data"
+import { PACKAGE_PLANS } from "@/lib/packages"
+import { signedInId } from "@/lib/session"
 import { addBatch, stockKey, takeStock } from "@/lib/stock"
-import type { InventoryItem, Procedure, Staff, StaffLeave, StockBatch, StockMove } from "@/lib/types"
+import type { InventoryItem, PackagePlan, Procedure, Staff, StaffLeave, StockBatch, StockMove } from "@/lib/types"
 
 // Procedures, staff, working hours and stock edited this session. In memory only, like
 // bookings; the lists in lib/data are changed too, so every other page sees the edits.
@@ -12,11 +14,13 @@ interface ClinicSetup {
   staff: Staff[]
   leaves: StaffLeave[]
   inventory: InventoryItem[]
+  /** Ready packages. */
+  plans: PackagePlan[]
   /** Newest first. */
   moves: StockMove[]
 }
 
-let state: ClinicSetup = { procedures: [...procedures], staff: [...staff], leaves: [], inventory: [...inventory], moves: [] }
+let state: ClinicSetup = { procedures: [...procedures], staff: [...staff], leaves: [], inventory: [...inventory], plans: PACKAGE_PLANS, moves: [] }
 const listeners = new Set<() => void>()
 
 function update(patch: Partial<ClinicSetup>) {
@@ -45,6 +49,18 @@ export function saveStaff(s: Staff) {
   update({ staff: [...staff] })
 }
 
+export function savePlan(plan: PackagePlan) {
+  update({ plans: state.plans.some((p) => p.id === plan.id) ? state.plans.map((p) => (p.id === plan.id ? plan : p)) : [plan, ...state.plans] })
+}
+
+/** Returns a function that puts the package back where it was. */
+export function removePlan(id: string) {
+  const at = state.plans.findIndex((p) => p.id === id)
+  const plan = state.plans[at]
+  update({ plans: state.plans.filter((p) => p.id !== id) })
+  return () => update({ plans: state.plans.toSpliced(at, 0, plan) })
+}
+
 export function addLeave(leave: Omit<StaffLeave, "id">) {
   staffLeaves.push({ ...leave, id: crypto.randomUUID() })
   update({ leaves: [...staffLeaves] })
@@ -64,7 +80,7 @@ function record(item: InventoryItem, move: Pick<StockMove, "type" | "qty" | "bat
   putInventoryItem(item)
   update({
     inventory: [...inventory],
-    moves: [{ ...move, id: crypto.randomUUID(), date, itemId: item.id, branchId: item.branchId, byId: CURRENT_USERS["super-admin"].id }, ...state.moves],
+    moves: [{ ...move, id: crypto.randomUUID(), date, itemId: item.id, branchId: item.branchId, byId: signedInId() }, ...state.moves],
   })
 }
 

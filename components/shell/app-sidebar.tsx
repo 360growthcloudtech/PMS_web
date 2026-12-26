@@ -2,9 +2,10 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Suspense, useRef, useState } from "react"
-import { ChevronsUpDown, LogOut, UserRound } from "lucide-react"
+import { Suspense, useEffect, useRef, useState } from "react"
+import { ChevronRight, ChevronsUpDown, LogOut, UserRound } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
+import { useCurrentUser } from "@/components/current-user"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -43,19 +44,23 @@ function ChatCount() {
 
 function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: string; pathname: string | null }) {
   return groups.map((group) => (
-    <SidebarGroup key={group.label}>
-      <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-      <SidebarMenu>
+    // Collapsed: name under the icon and a line between groups. Open: compact rows under group names.
+    <SidebarGroup key={group.label} className="group-data-[collapsible=icon]:px-0.5 group-data-[collapsible=icon]:py-3 group-data-[collapsible=icon]:first:pt-1 group-data-[collapsible=icon]:not-first:border-t group-data-[collapsible=icon]:not-first:border-white/10">
+      <SidebarGroupLabel className="pl-[18px] group-data-[collapsible=icon]:sr-only">{group.label}</SidebarGroupLabel>
+      <SidebarMenu className="group-data-[collapsible=icon]:gap-1">
         {group.items.map((item) => (
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
               asChild
               isActive={pathname ? (item.children ?? [item]).some((i) => isActive(pathname, i.href, base)) : false}
-              className="data-[active=true]:bg-[#2D5F9A] data-[active=true]:text-white data-[active=true]:shadow-xs hover:bg-white/10"
+              className="relative pl-[18px] transition-none group-data-[collapsible=icon]:h-[46px] group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:p-0 data-[active=true]:bg-[#2D5F9A] data-[active=true]:text-white data-[active=true]:shadow-xs hover:bg-white/10"
             >
-              <Link href={item.href}>
+              <Link href={item.href} aria-label={item.title}>
                 <item.icon />
-                <span>{item.title}</span>
+                {/* Opens a second sidebar. */}
+                {item.children && <ChevronRight aria-hidden className="absolute top-1/2 right-2 size-4! -translate-y-1/2 opacity-80 group-data-[collapsible=icon]:right-1 group-data-[collapsible=icon]:size-3!" />}
+                <span className="hidden text-[10px] leading-3 font-medium whitespace-nowrap group-data-[collapsible=icon]:block">{item.short ?? item.title}</span>
+                <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
               </Link>
             </SidebarMenuButton>
             {item.chat && <ChatCount />}
@@ -75,35 +80,49 @@ function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: strin
 }
 
 /** Reads the pathname, so it sits inside Suspense for dynamic child routes. */
-function ActiveNav({ portal }: { portal: PortalConfig }) {
+function ActiveNav({ portal, open }: { portal: PortalConfig; open: boolean }) {
   const pathname = usePathname()
+  // The list is longer than the screen, so the open page may be out of sight.
+  useEffect(() => {
+    document.querySelector('[data-sidebar="content"] [data-active="true"]')?.scrollIntoView({ block: "nearest" })
+  }, [pathname, open])
   return <NavGroups groups={portal.nav} base={portal.base} pathname={pathname} />
 }
 
 export function AppSidebar({ portal }: { portal: PortalConfig }) {
-  const user = CURRENT_USERS[portal.key]
+  const user = useCurrentUser()
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const dismissedByPointer = useRef(false)
+  const opening = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const open = hovered || focused || menuOpen
+  useEffect(() => () => clearTimeout(opening.current), [])
   return (
     <Sidebar
       collapsible="icon"
       variant="inset"
       // Collapsed to icons; opens over the page on hover or keyboard focus and
       // stays open while the user menu is showing.
-      peek={hovered || focused || menuOpen}
+      peek={open}
       className="z-40"
-      onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      // The rows sit elsewhere once it is open, so a quick click on an icon must land before that.
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") opening.current = setTimeout(() => setHovered(true), 200)
+      }}
+      onPointerDown={() => clearTimeout(opening.current)}
+      onPointerLeave={() => {
+        clearTimeout(opening.current)
+        setHovered(false)
+      }}
       onFocus={(e) => setFocused(e.target.matches(":focus-visible"))}
       onBlur={() => setFocused(false)}
     >
-      <SidebarHeader>
+      <SidebarHeader className="pl-[15px]">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link href="/">
+              <Link href={portal.base}>
                 <div className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-xl bg-white/95 p-1 shadow-xs">
                   <BrandLogo variant="mark" className="h-8 w-8 object-contain" priority />
                 </div>
@@ -116,12 +135,12 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="mask-b-from-[calc(100%-1.25rem)] scroll-pb-6 pb-6">
         <Suspense fallback={<NavGroups groups={portal.nav} base={portal.base} pathname={null} />}>
-          <ActiveNav portal={portal} />
+          <ActiveNav portal={portal} open={open} />
         </Suspense>
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="pl-[15px]">
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -162,7 +181,7 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href={`/login/${portal.key}`}>
+                  <Link href={portal.key === "patient" ? "/login/patient" : "/"}>
                     <LogOut />
                     Logout
                   </Link>
