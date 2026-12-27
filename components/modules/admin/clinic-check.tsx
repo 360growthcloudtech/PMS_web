@@ -20,6 +20,7 @@ import { BAD_REASONS, CHECK_SPOTS, CHECK_STATUS, checkStatus, photosOf, SPOT_IDS
 import { inFilter, isSeveral, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatTime } from "@/lib/format"
 import { readPhoto } from "@/lib/photo"
+import { localDay, takenAt } from "@/lib/photo-date"
 import type { Branch } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -65,8 +66,13 @@ function AddPhoto({ spot, branchId, again }: { spot: CheckSpot; branchId: string
   const add = async (photo: Blob | undefined, from: CheckPhoto["from"]) => {
     if (!photo) return
     if (photo.size > MAX_PHOTO_MB * 1_048_576) return void toast.error("This photo is too big", { description: `Use one up to ${MAX_PHOTO_MB} MB.` })
+    // Only photos of today. A computer's camera gives a picture without a file, so that one is always new.
+    const taken = await takenAt(photo)
+    const day = taken?.slice(0, 10) ?? (from === "camera" ? localDay(photo instanceof File ? new Date(photo.lastModified) : undefined) : undefined)
+    if (!day) return void toast.error("This photo does not say when it was taken", { description: "Photos from WhatsApp and screenshots lose their date. Take a new photo here." })
+    if (day !== localDay()) return void toast.error("This photo is not from today", { description: `It was taken on ${formatDate(day)}. Take a new photo.` })
     try {
-      addCheckPhoto(branchId, spot, await readPhoto(photo), from)
+      addCheckPhoto(branchId, spot, await readPhoto(photo), from, taken?.slice(11))
     } catch {
       toast.error("This file is not a picture", { description: "Use a JPG, PNG or WebP file." })
     }
@@ -167,7 +173,7 @@ function Viewer({ check, spot, canMark, onSpot, onBad, onClose }: { check: Clini
         </div>
         <Picture spot={spot} photo={photo} className="aspect-4/3 min-h-0 w-full rounded-xl bg-muted object-contain" />
         <p className="text-xs text-muted-foreground">
-          {photo.from === "camera" ? "Taken here" : "Uploaded from the device"} at {formatTime(photo.time)} by {staffName(photo.byId)}
+          {photo.from === "camera" ? "Taken here" : "Uploaded, taken"} at {formatTime(photo.time)} by {staffName(photo.byId)}
           {photo.note && <span className="mt-1 block font-medium text-foreground">{photo.mark ? "Note" : "Before"}: {photo.note}</span>}
         </p>
         <div className="flex items-center justify-between gap-2">
@@ -203,7 +209,7 @@ function SpotCard({ spot, at, check, branchId, canAdd, canMark, onOpen, onBad }:
           </span>
         )}
         {photo && (
-          <Tip label={photo.from === "camera" ? "Taken with the camera on this page" : "Uploaded: it may be an older photo"}>
+          <Tip label={photo.from === "camera" ? "Taken with the camera on this page" : "Uploaded, taken today at this time"}>
             <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
               {photo.from === "camera" ? <Camera className="size-3" aria-label="Taken" /> : <ImageUp className="size-3" aria-label="Uploaded" />}
               {formatTime(photo.time)}
@@ -283,7 +289,7 @@ function BranchCheck({ branch, date, check, canSend, canCheck, onBack }: { branc
             <span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${(have / SPOT_IDS.length) * 100}%` }} />
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-hidden /> No patient and no patient file may be in a photo.
+            <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-hidden /> Only photos taken today. No patient and no patient file may be in a photo.
           </p>
         </>
       )}

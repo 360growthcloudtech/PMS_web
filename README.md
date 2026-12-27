@@ -19,7 +19,8 @@ Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityd
 ## Clinic check
 
 `/super-admin/clinic-check`: every branch sends 10 photos a day of fixed places, taken with the camera or uploaded. They can be
-sent only when all 10 are there. The super admin, an admin, or a user with "Edit" on this area marks each one good or not good
+sent only when all 10 are there. Every photo must be from today: `lib/photo-date.ts` reads the date the camera wrote into the
+file, and a photo without a date (from WhatsApp, a screenshot) is refused. The backend must check it again. The super admin, an admin, or a user with "Edit" on this area marks each one good or not good
 with a note; the branch takes only that photo again. The places are in `lib/clinic-check.ts`. The photos live in memory for the
 session only, until there is a file server.
 

@@ -19,8 +19,9 @@ export const SPOT_IDS = Object.keys(CHECK_SPOTS) as CheckSpot[]
 export interface CheckPhoto {
   /** Missing for the sample days: a drawing is shown instead. */
   url?: string
-  /** An uploaded photo may be older than today, so the person who checks sees which way it came. */
+  /** Uploaded ones must be from today too, but a date in a file can be changed, so the person who checks sees which way it came. */
   from: "camera" | "upload"
+  /** When it was taken. */
   time: string
   byId: string
   mark?: "good" | "bad"

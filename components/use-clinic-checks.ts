@@ -50,9 +50,9 @@ function change(branchId: string, date: string, edit: (check: ClinicCheck) => Cl
   update(at < 0 ? [...state, edit({ branchId, date, photos: {} })] : state.map((c, i) => (i === at ? edit(c) : c)))
 }
 
-export function addCheckPhoto(branchId: string, spot: CheckSpot, url: string, from: CheckPhoto["from"]) {
+export function addCheckPhoto(branchId: string, spot: CheckSpot, url: string, from: CheckPhoto["from"], time = NOW_TIME) {
   // A photo in place of one that was not good is checked again.
-  change(branchId, TODAY, (c) => ({ ...c, photos: { ...c.photos, [spot]: { url, from, time: NOW_TIME, byId: signedInId(), note: c.photos[spot]?.note } } }))
+  change(branchId, TODAY, (c) => ({ ...c, photos: { ...c.photos, [spot]: { url, from, time, byId: signedInId(), note: c.photos[spot]?.note } } }))
 }
 
 /** Only with all photos. */
