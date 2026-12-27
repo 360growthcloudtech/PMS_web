@@ -29,7 +29,7 @@ export function DoctorDashboardPage({ base }: { base: string }) {
 }
 
 /** The signed-in doctor's home page. */
-export function DoctorDashboard({ base }: { base: string }) {
+function DoctorDashboard({ base }: { base: string }) {
   const user = useCurrentUser()
   const { staff } = useClinicSetup()
   const doctor = staff.find((s) => s.id === user.id)

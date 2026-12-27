@@ -21,11 +21,11 @@ import type { Role, Staff } from "@/lib/types"
 // Users & roles
 // ---------------------------------------------------------------------------
 const MODULES = ["Patients", "Appointments", "Clinical notes", "Photos & consents", "Billing", "Packages & loyalty", "Inventory", "WhatsApp", "Reports", "Staff & roles", "Settings"]
-const ROLES: Role[] = ["super_admin", "admin", "manager", "doctor", "therapist", "counsellor", "pharmacist", "receptionist"]
+const ROLES: Role[] = ["super_admin", "admin", "user", "doctor", "therapist", "counsellor", "pharmacist", "receptionist"]
 const DEFAULT_ACCESS: Record<Role, number[]> = {
   super_admin: MODULES.map((_, i) => i),
   admin: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  manager: [0, 1, 4, 5, 6, 7, 8],
+  user: [0, 1, 4, 5, 6, 7, 8],
   doctor: [0, 1, 2, 3, 8],
   therapist: [0, 1, 2, 3],
   counsellor: [0, 1, 2, 5],
@@ -63,7 +63,7 @@ export function UsersRolesPage() {
     <>
       <PageHeader
         title="Users & roles"
-        description="Role-based access for therapist, counsellor, doctor, pharmacist, manager and admin. Every view and change is logged."
+        description="Role-based access for therapist, counsellor, doctor, pharmacist, user and admin. Every view and change is logged."
         actions={
           <Button onClick={() => toast.success("Invitation sent")}>
             <Plus /> Invite user

@@ -40,6 +40,13 @@ export function addRecord(base: Pick<VisitRecord, "patientId" | "appointmentId" 
   update({ records: [...state.records, { ...base, ...body, id: crypto.randomUUID(), date: TODAY, time: NOW_TIME }] })
 }
 
+/** Bills keep the name of the category, so reports would list a renamed one twice. */
+export function renameBilledCategory(from: string, to: string) {
+  const renamed = (i: Invoice): Invoice => (i.items.some((x) => x.category === from) ? { ...i, category: i.category === from ? to : i.category, items: i.items.map((x) => (x.category === from ? { ...x, category: to } : x)) } : i)
+  seedInvoices.forEach((invoice, at) => (seedInvoices[at] = renamed(invoice)))
+  update({ invoices: state.invoices.map(renamed) })
+}
+
 /** Returns a function that puts the record back. */
 export function removeRecord(record: VisitRecord) {
   update({ records: state.records.filter((r) => r !== record) })

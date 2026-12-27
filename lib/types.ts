@@ -1,20 +1,28 @@
 // Domain model for the PMS proof of concept.
 // Every portal reads from the same centralized data layer in `lib/data`.
 
-export type PortalKey = "patient" | "doctor" | "super-admin"
 
 export type Role =
   | "super_admin"
   | "admin"
-  | "manager"
+  | "user"
   | "doctor"
   | "therapist"
   | "counsellor"
   | "pharmacist"
   | "receptionist"
 
-/** Hair, Skin… or one the clinic typed in; see `categoriesOf`. */
+/** The name of a `Category`. */
 export type ProcedureCategory = string
+
+/** A kind of treatment, from the clinic's own list. */
+export interface Category {
+  id: string
+  name: ProcedureCategory
+  note?: string
+  icon: "scissors" | "sparkles" | "droplets" | "zap" | "heart" | "leaf" | "syringe" | "sun" | "smile" | "flower" | "activity" | "tag"
+  tone: "blue" | "amber" | "rose" | "sky" | "violet" | "emerald" | "teal"
+}
 
 export type Zone = "North" | "South" | "West" | "East"
 
@@ -51,7 +59,8 @@ export interface Branch {
   zone?: Zone
   address: string
   phone: string
-  manager: string
+  /** Name of the person in charge. */
+  inCharge: string
   hours: WeekHours
   /** Only active branches take bookings and show in the branch list. */
   status: "Active" | "Onboarding" | "Inactive"

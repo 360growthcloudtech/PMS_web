@@ -1,9 +1,12 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
+import { useCallback, useMemo, useState } from "react"
 import type { ColDef, GridOptions, ICellRendererParams } from "ag-grid-community"
 import { CalendarOff, Clock, IndianRupee, Lock, Mail, Pencil, Phone, ShieldCheck, Star, Stethoscope, UserPlus, UserRound, Users } from "lucide-react"
+import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
+import { useCurrentUser } from "@/components/current-user"
 import { DataGrid } from "@/components/data-grid"
 import { StatusCell } from "@/components/grid-cells"
 import { AccessDialog } from "@/components/modules/admin/access-dialog"
@@ -16,6 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { accessOf, useClinicSettings } from "@/components/use-clinic-settings"
 import { useClinicSetup } from "@/components/use-clinic-setup"
+import { useRoleName } from "@/components/use-clinic-users"
 import { BigButton, OneScreen, StatStrip, type Stat } from "@/components/workbench"
 import { presetOf, type StaffAccess } from "@/lib/access"
 import { addDays, branchName, inBranch, isSeveral, procedureName, TODAY } from "@/lib/data"
@@ -87,7 +91,7 @@ const GRID: GridOptions = {
   defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 90, cellStyle: { lineHeight: "50px" } },
 }
 
-type Row = Staff & { access: StaffAccess; lastSeen: string; /** Last day of the leave they are on today. */ awayTill?: string }
+type Row = Staff & { access: StaffAccess; /** Role under User management, for users. */ userRole?: string; lastSeen: string; /** Last day of the leave they are on today. */ awayTill?: string }
 
 const seesPatients = (s: Staff) => s.role === "doctor" || s.role === "therapist"
 const hoursText = (s: Staff) =>
@@ -122,7 +126,7 @@ function NameCell({ data }: ICellRendererParams<Row>) {
 function AccessCell({ data }: ICellRendererParams<Row>) {
   if (!data) return null
   const { login, levels } = data.access
-  const preset = presetOf(levels)
+  const preset = data.userRole ?? presetOf(levels)
   return (
     <span className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2 align-middle text-xs leading-none font-medium", !login ? "bg-muted text-muted-foreground" : preset === "Administrator" ? "bg-violet-500/10 text-violet-700 dark:text-violet-300" : "bg-primary/10 text-primary")}>
       {login ? <ShieldCheck className="size-3.5" /> : <Lock className="size-3.5" />}
@@ -139,7 +143,7 @@ const alertText = ({ access }: Row) => {
 const FILTERS = {
   everyone: { label: "Everyone", hint: "All the people who work here", icon: Users, tone: "blue", match: () => true },
   doctors: { label: "Doctors", hint: "Show only doctors", icon: Stethoscope, tone: "sky", match: (r) => r.role === "doctor" },
-  others: { label: "Other staff", hint: "Therapists, front desk, pharmacy and managers", icon: UserRound, tone: "teal", match: (r) => r.role !== "doctor" },
+  others: { label: "Other staff", hint: "Therapists, front desk, pharmacy and users", icon: UserRound, tone: "teal", match: (r) => r.role !== "doctor" },
   admins: { label: "Administrators", hint: "Can change everything, including staff and prices", icon: ShieldCheck, tone: "violet", match: (r) => r.access.login && presetOf(r.access.levels) === "Administrator" },
   locked: { label: "No access", hint: "Cannot sign in", icon: Lock, tone: "rose", match: (r) => !r.access.login },
 } satisfies Record<string, Omit<Stat<string>, "id" | "value"> & { match: (r: Row) => boolean }>
@@ -152,6 +156,19 @@ export function StaffModule() {
   const [dialog, setDialog] = useState<{ person?: Staff; role?: Role; permissions?: boolean } | null>(null)
   const [filter, setFilter] = useState<Filter>("everyone")
   const [leaveOpen, setLeaveOpen] = useState(false)
+  const router = useRouter()
+  const isOwner = useCurrentUser().role === "super_admin"
+  const roleName = useRoleName()
+  // The access of a user is set under User management.
+  const openAccess = useCallback(
+    (person: Row) => {
+      if (person.role !== "user") setDialog({ person, permissions: true })
+      else if (isOwner) router.push(`/super-admin/clinic-users?id=${person.id}`)
+      else toast("Only the super admin can change the access of a user")
+    },
+    [isOwner, router]
+  )
+
 
   const rows = useMemo<Row[]>(
     () =>
@@ -161,9 +178,9 @@ export function StaffModule() {
           const n = Number(s.id.slice(3))
           // Sample sign-in times; people added now have not signed in yet.
           const lastSeen = Number.isNaN(n) ? "Never" : n % 4 ? `${n % 4 === 1 ? "Today" : formatDateShort(addDays(TODAY, 1 - (n % 4)))}, ${formatTime(`${String(8 + (n % 4)).padStart(2, "0")}:${String((n * 7) % 60).padStart(2, "0")}`)}` : formatDateShort(addDays(TODAY, -4))
-          return { ...s, access: accessOf(s, access), lastSeen, awayTill: leaves.find((l) => l.staffId === s.id && l.from <= TODAY && TODAY <= l.to)?.to }
+          return { ...s, access: accessOf(s, access), userRole: s.role === "user" ? roleName(s) : undefined, lastSeen, awayTill: leaves.find((l) => l.staffId === s.id && l.from <= TODAY && TODAY <= l.to)?.to }
         }),
-    [staff, leaves, branch, access]
+    [staff, leaves, branch, access, roleName]
   )
   const away = leaves.filter((l) => l.to >= TODAY && rows.some((r) => r.id === l.staffId)).length
   const shown = useMemo(() => rows.filter(FILTERS[filter].match), [rows, filter])
@@ -175,7 +192,7 @@ export function StaffModule() {
       { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: !isSeveral(branch), minWidth: 122 },
       { field: "phone", headerName: "Mobile", minWidth: 148 },
       { colId: "hours", headerName: "Working hours", valueGetter: (p) => p.data && hoursText(p.data), cellRenderer: HoursCell, tooltipValueGetter: (p) => p.data && hoursText(p.data), minWidth: 125 },
-      { headerName: "Access", valueGetter: (p) => p.data && (p.data.access.login ? presetOf(p.data.access.levels) : "No access"), cellRenderer: AccessCell, minWidth: 130 },
+      { headerName: "Access", valueGetter: (p) => p.data && (p.data.userRole ?? (p.data.access.login ? presetOf(p.data.access.levels) : "No access")), cellRenderer: AccessCell, minWidth: 130 },
       { field: "lastSeen", headerName: "Last active", minWidth: 145, sortable: false },
       { headerName: "Alerts", hide: isSeveral(branch), valueGetter: (p) => (p.data && alertText(p.data) !== "Off" ? `${alertText(p.data)[0]} on` : "Off"), minWidth: 90, headerTooltip: "How many kinds of messages they get: bookings, the day's schedule, chats", tooltipValueGetter: (p) => p.data && alertText(p.data) },
       { field: "status", cellRenderer: StatusCell, minWidth: 95 },
@@ -191,7 +208,7 @@ export function StaffModule() {
         cellRenderer: ({ data }: ICellRendererParams<Row>) =>
           data && (
             <div className="flex h-full items-center gap-1.5">
-              <Button variant="ghost" size="icon-sm" className="bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground" title="Permissions and alerts" aria-label={`Permissions of ${data.name}`} onClick={() => setDialog({ person: data, permissions: true })}>
+              <Button variant="ghost" size="icon-sm" className="bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground" title="Permissions and alerts" aria-label={`Permissions of ${data.name}`} onClick={() => openAccess(data)}>
                 <ShieldCheck />
               </Button>
               <Button variant="ghost" size="icon-sm" className="bg-muted" title="Edit details and working hours" aria-label={`Edit ${data.name}`} onClick={() => setDialog({ person: data })}>
@@ -201,7 +218,7 @@ export function StaffModule() {
           ),
       },
     ],
-    [branch]
+    [branch, openAccess]
   )
   // The row carries its access too; dialogs save only the person.
   const person = staff.find((s) => s.id === dialog?.person?.id)
@@ -221,7 +238,7 @@ export function StaffModule() {
           <Button variant="outline" size="sm" title="Mark someone away, or see who is on leave" onClick={() => setLeaveOpen(true)}>
             <CalendarOff /> Leave{away > 0 && ` (${away})`}
           </Button>
-        } searchPlaceholder="Search name, role or speciality…" onRowClicked={(r) => setDialog({ person: r, permissions: true })} />
+        } searchPlaceholder="Search name, role or speciality…" onRowClicked={openAccess} />
       {dialog && (dialog.permissions && person ? <AccessDialog person={person} onClose={() => setDialog(null)} /> : <StaffDialog person={person} role={dialog.role} onClose={() => setDialog(null)} />)}
       {leaveOpen && <LeaveDialog people={rows.filter((r) => r.status !== "Inactive")} onClose={() => setLeaveOpen(false)} />}
     </OneScreen>

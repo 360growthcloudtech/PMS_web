@@ -23,23 +23,16 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { unreadFor, useChat } from "@/components/use-chat"
-import { CURRENT_USERS, ORGANISATION } from "@/lib/data"
+import { ORGANISATION } from "@/lib/data"
 import { initials } from "@/lib/format"
 import { type NavGroup, type PortalConfig } from "@/lib/navigation"
 
 function isActive(pathname: string, href: string, base: string) {
   if (href === base) return pathname === base
   return pathname === href || pathname.startsWith(`${href}/`)
-}
-
-function ChatCount() {
-  const count = unreadFor(useChat(), "patient", CURRENT_USERS.patient.id).length
-  return count > 0 && <SidebarMenuBadge className="rounded-full bg-destructive px-1.5 text-white!">{count}</SidebarMenuBadge>
 }
 
 function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: string; pathname: string | null }) {
@@ -63,15 +56,6 @@ function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: strin
                 <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
               </Link>
             </SidebarMenuButton>
-            {item.chat && <ChatCount />}
-            {item.badge && (
-              <SidebarMenuBadge>
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#9FE042] opacity-65" />
-                  <span className="relative inline-flex size-2 rounded-full bg-[#9FE042]" />
-                </span>
-              </SidebarMenuBadge>
-            )}
           </SidebarMenuItem>
         ))}
       </SidebarMenu>
@@ -181,7 +165,7 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href={portal.key === "patient" ? "/login/patient" : "/"}>
+                  <Link href="/">
                     <LogOut />
                     Logout
                   </Link>

@@ -50,14 +50,14 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
     address: branch?.address ?? "",
     phone: branch?.phone ?? "",
     email: branch?.email ?? "",
-    manager: branch?.manager ?? "",
+    inCharge: branch?.inCharge ?? "",
     gstin: branch?.gstin ?? "",
     whatsappNumber: branch?.whatsappNumber ?? "",
   })
   const [copyFrom, setCopyFrom] = useState<string | null>(null)
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
   const text = (key: Exclude<keyof typeof form, "zone">) => ({ value: form[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [key]: ["code", "gstin"].includes(key) ? e.currentTarget.value.toUpperCase() : e.currentTarget.value }) })
-  const managers = [...new Set([form.manager, ...staff.filter((s) => s.role === "manager" || s.role === "admin").map((s) => s.name)])].filter(Boolean)
+  const people = [...new Set([form.inCharge, ...staff.filter((s) => s.role === "user" || s.role === "admin").map((s) => s.name)])].filter(Boolean)
   const others = branchList.filter((b) => b.id !== branch?.id)
   const badPhone = (value: string) => !!value.trim() && value.replace(/\D/g, "").length < 10
 
@@ -91,7 +91,7 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
       zone: form.zone ?? undefined,
       address: form.address.trim(),
       phone: form.phone.trim(),
-      manager: form.manager,
+      inCharge: form.inCharge,
       email: form.email.trim() || undefined,
       gstin: form.gstin || undefined,
       whatsappNumber: form.whatsappNumber.trim() || undefined,
@@ -117,7 +117,7 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
         <TextInput className="sm:col-span-6" label="Address" required placeholder="Building, street, area, PIN code" maxLength={150} {...text("address")} />
         <TextInput className="sm:col-span-2" label="City" required placeholder="Hyderabad" maxLength={40} {...text("city")} />
         <Select className="sm:col-span-2" label="Zone" required placeholder="Choose" allowDeselect={false} data={ZONES} value={form.zone} onChange={(zone) => set({ zone: zone as Zone })} comboboxProps={inDialog} />
-        <Select className="sm:col-span-2" label="Manager" placeholder="Choose" searchable clearable data={managers} value={form.manager || null} onChange={(manager) => set({ manager: manager ?? "" })} comboboxProps={inDialog} />
+        <Select className="sm:col-span-2" label="In charge" placeholder="Choose" searchable clearable data={people} value={form.inCharge || null} onChange={(name) => set({ inCharge: name ?? "" })} comboboxProps={inDialog} />
         <TextInput className="sm:col-span-3" label="Phone" type="tel" placeholder="+91 40 4000 0000" maxLength={20} {...text("phone")} />
         <TextInput className="sm:col-span-3" label="Email" type="email" placeholder="hyd@clinic.in" maxLength={80} {...text("email")} />
         <TextInput className="sm:col-span-3" label="WhatsApp number" type="tel" placeholder={ORGANISATION.supportPhone} description="Empty: the company number is used" maxLength={20} {...text("whatsappNumber")} />

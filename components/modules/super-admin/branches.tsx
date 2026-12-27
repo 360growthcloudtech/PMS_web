@@ -6,6 +6,7 @@ import { Building, MapPinned, CalendarDays, CircleCheck, CircleDashed, Clock, Do
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { useBranch } from "@/components/branch-context"
+import { useCurrentUser } from "@/components/current-user"
 import { HoursEditor } from "@/components/hours-editor"
 import { BranchDialog, StatusDialog, useMissing } from "@/components/modules/super-admin/branch-dialogs"
 import { RoomsTab, StaffTab, TreatmentsTab } from "@/components/modules/super-admin/branch-tabs"
@@ -72,7 +73,7 @@ function Overview({ b, onTab }: { b: Branch; onTab: (tab: Tab) => void }) {
   const details = [
     ["Address", b.address],
     ["City", [b.city, b.zone && `${b.zone} zone`].filter(Boolean).join(" · ")],
-    ["Manager", b.manager || "Not chosen yet"],
+    ["In charge", b.inCharge || "Not chosen yet"],
     ["Phone", b.phone || "Not added"],
     ["Email", b.email ?? "Not added"],
     ["WhatsApp", b.whatsappNumber ?? `${ORGANISATION.supportPhone} (company number)`],
@@ -140,6 +141,8 @@ function Overview({ b, onTab }: { b: Branch; onTab: (tab: Tab) => void }) {
 
 export function BranchesModule() {
   const { branchList, updateBranch } = useBranch()
+  // Our company adds the first branch of a clinic. The clinic's super admin can add more.
+  const canAdd = useCurrentUser().role === "super_admin"
   const [show, setShow] = useState<Show>("all")
   const [search, setSearch] = useState("")
   const [id, setId] = useState(branchList[0].id)
@@ -149,7 +152,7 @@ export function BranchesModule() {
   const hours = useDrafts(useMemo(() => branchList.map(({ id, hours }) => ({ id, hours })), [branchList]))
 
   const words = search.trim().toLowerCase()
-  const shown = branchList.filter((b) => (show === "all" || b.status === show) && (!words || `${b.name} ${b.city} ${b.code} ${b.manager} ${b.zone} zone`.toLowerCase().includes(words)))
+  const shown = branchList.filter((b) => (show === "all" || b.status === show) && (!words || `${b.name} ${b.city} ${b.code} ${b.inCharge} ${b.zone} zone`.toLowerCase().includes(words)))
   // Every zone shows, so a branch can be added to an empty one. While looking for something, only those with a match.
   const looking = show !== "all" || !!words
   const zones = [...ZONES, undefined].map((zone) => ({ zone, own: shown.filter((x) => x.zone === zone) })).filter((z) => z.own.length || (z.zone && !looking))
@@ -175,9 +178,11 @@ export function BranchesModule() {
     <OneScreen title="Branches">
       <div className="flex shrink-0 flex-wrap items-center gap-3">
         <StatStrip label="Show" stats={stats} value={show} onChange={setShow} />
-        <BigButton main icon={Plus} onClick={() => setDialog({ form: "new" })}>
-          Add branch
-        </BigButton>
+        {canAdd && (
+          <BigButton main icon={Plus} onClick={() => setDialog({ form: "new" })}>
+            Add branch
+          </BigButton>
+        )}
       </div>
 
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[20rem_1fr]">
@@ -193,7 +198,7 @@ export function BranchesModule() {
                   <h2 className="flex-1 text-[13px] font-semibold">
                     {zone ? `${zone} zone` : "No zone yet"} <span className="font-normal text-muted-foreground">· {own.length === 1 ? "1 branch" : `${own.length} branches`}</span>
                   </h2>
-                  {zone && (
+                  {zone && canAdd && (
                     <Button variant="ghost" size="icon-xs" className="text-primary hover:bg-primary/10" title={`Add a branch in the ${zone} zone`} aria-label={`Add a branch in the ${zone} zone`} onClick={() => setDialog({ form: "new", zone })}>
                       <Plus />
                     </Button>

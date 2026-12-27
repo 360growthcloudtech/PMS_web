@@ -5,6 +5,7 @@ import { MultiSelect, NumberInput, Select, TextInput } from "@mantine/core"
 import { UserPlus } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
+import { useCurrentUser } from "@/components/current-user"
 import { FormDialog, inDialog } from "@/components/form-dialog"
 import { HoursEditor } from "@/components/hours-editor"
 import { newId, saveStaff, useClinicSetup } from "@/components/use-clinic-setup"
@@ -13,12 +14,15 @@ import { ROLE_LABELS } from "@/lib/format"
 import { DEFAULT_SHIFT, hoursProblem, weekOf } from "@/lib/schedule"
 import type { Role, Staff } from "@/lib/types"
 
-const ROLES: Role[] = ["doctor", "therapist", "counsellor", "receptionist", "pharmacist", "manager", "admin"]
+const ROLES: Role[] = ["doctor", "therapist", "counsellor", "receptionist", "pharmacist", "user", "admin"]
 const STATUSES: Staff["status"][] = ["Active", "On Leave", "Inactive"]
 
 export function StaffDialog({ person, role: initialRole = "doctor", onClose }: { person?: Staff; role?: Role; onClose: () => void }) {
   const { procedures, staff } = useClinicSetup()
   const { branch, branchList } = useBranch()
+  // Users are added under User management. Only the super admin gives the two roles that see the most.
+  const isOwner = useCurrentUser().role === "super_admin"
+  const roles = ROLES.filter((r) => r === person?.role || (r !== "user" && (r !== "admin" || isOwner)))
   const [form, setForm] = useState({
     name: person?.name ?? "",
     role: person?.role ?? initialRole,
@@ -81,7 +85,7 @@ export function StaffDialog({ person, role: initialRole = "doctor", onClose }: {
     <FormDialog className="sm:max-w-3xl" icon={UserPlus} title={person ? `Edit ${person.name}` : isDoctor ? "Add doctor" : "Add staff"} description="Details, procedures and working hours" problem={problem} submit={person ? "Save changes" : isDoctor ? "Add doctor" : "Add staff"} onSubmit={save} onClose={onClose}>
       <div className="grid gap-3 sm:grid-cols-3">
         <TextInput label="Name" required placeholder="Full name" value={form.name} onChange={(e) => set({ name: e.currentTarget.value })} />
-        <Select label="Role" allowDeselect={false} data={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} value={form.role} onChange={(v) => v && set({ role: v as Role })} comboboxProps={inDialog} />
+        <Select label="Role" allowDeselect={false} data={roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} value={form.role} onChange={(v) => v && set({ role: v as Role })} comboboxProps={inDialog} />
         <Select label="Branch" allowDeselect={false} data={branchList.map((b) => ({ value: b.id, label: b.name }))} value={form.branchId} onChange={(v) => v && set({ branchId: v })} comboboxProps={inDialog} />
         <TextInput label="Mobile number" required type="tel" placeholder="98765 43210" leftSection={<span className="text-xs">+91</span>} value={form.phone} onChange={(e) => set({ phone: e.currentTarget.value })} />
         <TextInput label="Email" type="email" placeholder="name@example.com" value={form.email} onChange={(e) => set({ email: e.currentTarget.value })} />

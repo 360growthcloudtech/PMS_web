@@ -36,14 +36,15 @@ function PageTitle({ portal }: { portal: PortalConfig }) {
 }
 
 function BranchSwitcher() {
-  const { branch, setBranch, allowAll, branchList } = useBranch()
+  const { branch, setBranch, branchList, home } = useBranch()
   // A doctor works in one branch and sees only their own patients.
   const isDoctor = useCurrentUser().role === "doctor"
   if (isDoctor) return null
-  return <BranchScopeSelect className="w-52 max-sm:hidden" value={branch} onChange={setBranch} groups={allowAll} branches={branchList.filter((b) => b.status === "Active")} />
+  return <BranchScopeSelect className="w-52 max-sm:hidden" value={branch} onChange={setBranch} groups within={home} branches={home === "all" ? branchList.filter((b) => b.status === "Active") : branchList} />
 }
 
 function GlobalSearch({ portal }: { portal: PortalConfig }) {
+  const { levels } = useCurrentUser()
   const [open, setOpen] = useState(false)
   const router = useRouter()
   const { branch } = useBranch()
@@ -69,12 +70,12 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
         onClick={() => setOpen(true)}
       >
         <Search />
-        <span className="max-md:hidden">{portal.key === "patient" ? "Search pages…" : "Search patients, pages…"}</span>
+        <span className="max-md:hidden">{levels && levels.patients !== "edit" ? "Search pages…" : "Search patients, pages…"}</span>
         <kbd className="ml-auto rounded border bg-muted px-1.5 font-mono text-[10px] max-md:hidden">⌘K</kbd>
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Search patients and pages">
         <Command>
-          <CommandInput placeholder={portal.key === "patient" ? "Type a page name…" : "Type a name, UHID, phone or page…"} />
+          <CommandInput placeholder="Type a name, UHID, phone or page…" />
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             <CommandGroup heading="Pages">
@@ -91,25 +92,24 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
                   </CommandItem>
               ))}
             </CommandGroup>
-            {portal.key !== "patient" && (
-              <CommandGroup heading="Patients">
-                {inBranch(patients, branch)
-                  .slice(0, 60)
-                  .map((p) => (
-                    <CommandItem
-                      key={p.id}
-                      value={`${p.name} ${p.uhid} ${p.phone}`}
-                      onSelect={() => {
-                        setOpen(false)
-                        router.push(`${portal.base}/patients/${p.id}`)
-                      }}
-                    >
-                      <span>{p.name}</span>
-                      <span className="ml-auto font-mono text-xs text-muted-foreground">{p.uhid}</span>
-                    </CommandItem>
-                  ))}
-              </CommandGroup>
-            )}
+            <CommandGroup heading="Patients">
+              {/* The search opens the full chart. */}
+              {(levels && levels.patients !== "edit" ? [] : inBranch(patients, branch))
+                .slice(0, 60)
+                .map((p) => (
+                  <CommandItem
+                    key={p.id}
+                    value={`${p.name} ${p.uhid} ${p.phone}`}
+                    onSelect={() => {
+                      setOpen(false)
+                      router.push(`${portal.base}/patients/${p.id}`)
+                    }}
+                  >
+                    <span>{p.name}</span>
+                    <span className="ml-auto font-mono text-xs text-muted-foreground">{p.uhid}</span>
+                  </CommandItem>
+                ))}
+            </CommandGroup>
           </CommandList>
         </Command>
       </CommandDialog>
@@ -124,15 +124,11 @@ function useUnreadChats(portal: PortalConfig) {
   const { branch } = useBranch()
   const { appointments } = useAppointments()
   const user = useCurrentUser()
-  if (portal.key === "patient") {
-    const unread = unreadFor(chat, "patient", user.id)
-    return unread.length ? [{ id: user.id, name: "Your clinic", text: unread.at(-1)!.text, count: unread.length, href: "/patient/chat" }] : []
-  }
   const unread = unreadFor(chat, "clinic").reverse()
   return [...new Set(unread.map((m) => m.patientId))].flatMap((id) => {
     const patient = patients.find((p) => p.id === id)
     const mine = user.role === "doctor" ? appointments.some((a) => a.patientId === id && a.doctorId === user.id) : inFilter(patient?.branchId ?? "", branch)
-    if (!patient || !mine) return []
+    if (!patient || !mine || (user.levels && user.levels.patients !== "edit")) return []
     const theirs = unread.filter((m) => m.patientId === id)
     return [{ id, name: patient.name, text: theirs[0].text, count: theirs.length, href: `${portal.base}/patients/${id}?tab=chat` }]
   })
@@ -244,7 +240,7 @@ export function SiteHeader({ portal }: { portal: PortalConfig }) {
       <div className="ml-auto flex items-center gap-2">
         <LiveClock />
         <GlobalSearch portal={portal} />
-        {portal.key !== "patient" && <BranchSwitcher />}
+        <BranchSwitcher />
         <Notifications portal={portal} />
       </div>
     </header>

@@ -1,6 +1,7 @@
 // Centralized data layer. Every portal imports from here, so swapping the
 // dummy data for real API calls later only touches this folder.
-import { MARKET_BUCKETS, type Appointment, type Invoice, type InvoiceItem, type MarketBucket, type PortalKey, type StaffLeave, type Zone } from "@/lib/types"
+import { categoryKey } from "@/lib/categories"
+import { MARKET_BUCKETS, type Appointment, type Invoice, type InvoiceItem, type MarketBucket, type StaffLeave, type Zone } from "@/lib/types"
 import {
   appointments,
   attendance,
@@ -136,17 +137,26 @@ export const isOffered = (p: Pick<(typeof procedures)[number], "id" | "active">,
 export const branchName = (id: string) => branchMap.get(id)?.name ?? "—"
 
 export const ZONES: Zone[] = ["North", "South", "East", "West"]
-/** What the pages show: "all" for every branch, "zone:West" for the branches of a zone, or the id of one branch. */
+/** What the pages show: "all" for every branch, "zone:West" for the branches of a zone, "set:BR-MUM,BR-DEL" for the branches of one user, or the id of one branch. */
 export type BranchFilter = string
 export const zoneFilter = (zone: Zone): BranchFilter => `zone:${zone}`
 const zoneOf = (filter: BranchFilter) => (filter.startsWith("zone:") ? (filter.slice(5) as Zone) : undefined)
+const setOf = (filter: BranchFilter) => (filter.startsWith("set:") ? filter.slice(4).split(",") : undefined)
 /** Whether the filter can cover more than one branch. */
-export const isSeveral = (filter: BranchFilter) => filter === "all" || !!zoneOf(filter)
+export const isSeveral = (filter: BranchFilter) => filter === "all" || !!zoneOf(filter) || !!setOf(filter)
 export const inFilter = (branchId: string, filter: BranchFilter) => {
   const zone = zoneOf(filter)
-  return filter === "all" || (zone ? branchMap.get(branchId)?.zone === zone : branchId === filter)
+  return filter === "all" || (zone ? branchMap.get(branchId)?.zone === zone : (setOf(filter)?.includes(branchId) ?? branchId === filter))
 }
-export const filterName = (filter: BranchFilter) => (filter === "all" ? "All branches" : zoneOf(filter) ? `${zoneOf(filter)} zone` : branchName(filter))
+/** Whether every branch of `filter` is also in `scope`. */
+export const isWithin = (filter: BranchFilter, scope: BranchFilter) => scope === "all" || (filter !== "all" && branches.every((b) => !inFilter(b.id, filter) || inFilter(b.id, scope)))
+/** The filter for the zones and branches of a user. */
+export function placeFilter({ zones, branchIds }: { zones: Zone[]; branchIds: string[] }): BranchFilter {
+  if (zones.length === 1 && !branchIds.length) return zoneFilter(zones[0])
+  const ids = branches.filter((b) => (b.zone && zones.includes(b.zone)) || branchIds.includes(b.id)).map((b) => b.id)
+  return ids.length === 1 ? ids[0] : `set:${ids.join(",")}`
+}
+export const filterName = (filter: BranchFilter) => (filter === "all" ? "All branches" : zoneOf(filter) ? `${zoneOf(filter)} zone` : setOf(filter) ? `My ${setOf(filter)!.length} branches` : branchName(filter))
 /** The branch to start with where only one can be used, such as a new bill. */
 export const oneBranchOf = (filter: BranchFilter) => (isSeveral(filter) ? (branches.find((b) => b.status === "Active" && inFilter(b.id, filter))?.id ?? firstBranchId()) : filter)
 export const inBranch = <T extends { branchId: string }>(items: T[], branch: BranchFilter) => (branch === "all" ? items : items.filter((i) => inFilter(i.branchId, branch)))
@@ -155,13 +165,9 @@ export const doctors = staff.filter((s) => s.role === "doctor")
 export const therapists = staff.filter((s) => s.role === "therapist")
 
 // ---------------------------------------------------------------------------
-// Per-portal "logged in" users for the POC
+// Shown until someone signs in
 // ---------------------------------------------------------------------------
-export const CURRENT_USERS: Record<PortalKey, { id: string; name: string; subtitle: string; branchId: string | "all" }> = {
-  patient: { id: "P-0001", name: "Ananya Sharma", subtitle: "UHID SFDMUM010421", branchId: "BR-MUM" },
-  doctor: { id: "ST-001", name: "Dr. Meera Kapoor", subtitle: "Cosmetic Dermatology", branchId: "BR-MUM" },
-  "super-admin": { id: "ST-029", name: "Vikram Malhotra", subtitle: "Group Director", branchId: "all" },
-}
+export const OWNER = { id: "ST-029", subtitle: "Group Director" }
 
 // ---------------------------------------------------------------------------
 // Patient-centric selectors
@@ -170,8 +176,6 @@ export const patientAppointments = (patientId: string) =>
   appointments
     .filter((a) => a.patientId === patientId)
     .sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))
-export const patientInvoices = (patientId: string) =>
-  invoices.filter((i) => i.patientId === patientId).sort((a, b) => b.date.localeCompare(a.date))
 export const patientPackages = (patientId: string) => packages.filter((p) => p.patientId === patientId)
 export const patientLoyalty = (patientId: string) =>
   loyaltyLedger.filter((l) => l.patientId === patientId).sort((a, b) => b.date.localeCompare(a.date))
@@ -285,10 +289,11 @@ export function marketBucketFor(description: string, category?: InvoiceItem["cat
   if (d.includes("iv ") || d.includes("glutathione") || d.includes("diet") || d.includes("contour")) return "Body Contouring & Wellness"
   if (d.includes("q-switch") || d.includes("carbon") || d.includes("toning")) return "Laser Toning & Pigmentation"
   if (category === "Consultation" || d.includes("consultation")) return "Dermatology Consultation"
-  if (category === "Laser") return "Laser Toning & Pigmentation"
-  if (category === "Hair") return "PRP & GFC Hair"
-  if (category === "Aesthetic") return "Anti-Ageing & Injectables"
-  if (category === "Wellness") return "Body Contouring & Wellness"
+  const kind = category && categoryKey(category)
+  if (kind === "Laser") return "Laser Toning & Pigmentation"
+  if (kind === "Hair") return "PRP & GFC Hair"
+  if (kind === "Aesthetic") return "Anti-Ageing & Injectables"
+  if (kind === "Wellness") return "Body Contouring & Wellness"
   return "Skin Rejuvenation & Peels"
 }
 

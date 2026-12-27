@@ -58,7 +58,7 @@ export function initials(name: string) {
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
-  manager: "Manager",
+  user: "User",
   doctor: "Doctor",
   therapist: "Therapist",
   counsellor: "Counsellor",

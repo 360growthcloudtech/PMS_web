@@ -1,15 +1,18 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
+import { categories } from "@/lib/categories"
 import { inventory, procedures, putInventoryItem, putProcedure, putStaff, staff, staffLeaves, TODAY } from "@/lib/data"
 import { PACKAGE_PLANS } from "@/lib/packages"
 import { signedInId } from "@/lib/session"
 import { addBatch, stockKey, takeStock } from "@/lib/stock"
-import type { InventoryItem, PackagePlan, Procedure, Staff, StaffLeave, StockBatch, StockMove } from "@/lib/types"
+import type { Category, InventoryItem, PackagePlan, Procedure, Staff, StaffLeave, StockBatch, StockMove } from "@/lib/types"
 
 // Procedures, staff, working hours and stock edited this session. In memory only, like
 // bookings; the lists in lib/data are changed too, so every other page sees the edits.
 interface ClinicSetup {
+  /** Treatment categories. */
+  categories: Category[]
   procedures: Procedure[]
   staff: Staff[]
   leaves: StaffLeave[]
@@ -20,7 +23,7 @@ interface ClinicSetup {
   moves: StockMove[]
 }
 
-let state: ClinicSetup = { procedures: [...procedures], staff: [...staff], leaves: [], inventory: [...inventory], plans: PACKAGE_PLANS, moves: [] }
+let state: ClinicSetup = { categories: [...categories], procedures: [...procedures], staff: [...staff], leaves: [], inventory: [...inventory], plans: PACKAGE_PLANS, moves: [] }
 const listeners = new Set<() => void>()
 
 function update(patch: Partial<ClinicSetup>) {
@@ -42,6 +45,35 @@ export const newId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(
 export function saveProcedure(p: Procedure) {
   putProcedure(p)
   update({ procedures: [...procedures] })
+}
+
+/** Treatments of a renamed category follow it. */
+export function saveCategory(category: Category) {
+  const at = categories.findIndex((c) => c.id === category.id)
+  const before = categories[at]
+  if (before) categories[at] = category
+  else categories.push(category)
+  if (before && before.name !== category.name) moveTreatments(before.name, category.name)
+  update({ categories: [...categories], procedures: [...procedures] })
+}
+
+/** Its treatments go to the category named `moveTo`. Returns a function that puts everything back. */
+export function removeCategory(id: string, moveTo?: string) {
+  const at = categories.findIndex((c) => c.id === id)
+  const [category] = categories.splice(at, 1)
+  const moved = moveTo ? moveTreatments(category.name, moveTo) : []
+  update({ categories: [...categories], procedures: [...procedures] })
+  return () => {
+    categories.splice(at, 0, category)
+    for (const p of procedures.filter((x) => moved.includes(x.id))) putProcedure({ ...p, category: category.name })
+    update({ categories: [...categories], procedures: [...procedures] })
+  }
+}
+
+function moveTreatments(from: string, to: string) {
+  const moving = procedures.filter((p) => p.category === from)
+  for (const p of moving) putProcedure({ ...p, category: to })
+  return moving.map((p) => p.id)
 }
 
 export function saveStaff(s: Staff) {

@@ -1,3 +1,4 @@
+import { categoryKey } from "@/lib/categories"
 import { addDays, appointments, getPatient, getProcedure, packages, staff, TODAY } from "@/lib/data"
 import { PACKAGE_PLANS, sellsPlan, separatePrice } from "@/lib/packages"
 import type { PackageItem, PatientPackage } from "@/lib/types"
@@ -63,7 +64,7 @@ function sample(): Proposal[] {
     .filter((_, i) => i % step === 0)
     .slice(0, OPEN_COUNT)
     .map((a, i): Proposal => {
-      const suits = SUITS[getProcedure(a.procedureId)?.category ?? "Skin"] ?? SUITS.Skin
+      const suits = SUITS[categoryKey(getProcedure(a.procedureId)?.category ?? "Skin")] ?? SUITS.Skin
       const plan = i % 3 === 0 ? PACKAGE_PLANS.find((p) => sellsPlan(p, a.branchId) && p.items.some((x) => suits.includes(x.procedureId))) : undefined
       const items = plan?.items ?? [{ procedureId: suits[i % suits.length], sessions: 4 + (i % 3) * 2 }]
       const stage = MIX[i % MIX.length]

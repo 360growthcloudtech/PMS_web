@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react"
 
-export type ChatSide = "patient" | "clinic"
+type ChatSide = "patient" | "clinic"
 
 export interface ChatMessage {
   id: string
@@ -21,8 +21,8 @@ interface ChatState {
   read: Record<string, string>
 }
 
-// Kept in localStorage so the clinic and patient portals, open in two tabs of one
-// browser, talk to each other live. A real build would replace this with a server.
+// Kept in localStorage, so every open tab shows the same messages. Patients write from their
+// own app; a real build would replace this with a server they both use.
 const KEY = "pms-chat-demo"
 const SEED: ChatState = {
   messages: [

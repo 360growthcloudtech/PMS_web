@@ -1,14 +1,14 @@
 "use client"
 
 import * as React from "react"
-import { branches, deleteRoom, firstBranchId, getBranch, getRoom, putBranch, putRoom, rooms, type BranchFilter } from "@/lib/data"
+import { branches, deleteRoom, getBranch, getRoom, inFilter, isWithin, putBranch, putRoom, rooms, type BranchFilter } from "@/lib/data"
 import type { Branch, Room } from "@/lib/types"
 
 interface BranchContextValue {
   branch: BranchFilter
   setBranch: (branch: BranchFilter) => void
-  /** Whether the "All branches" option is available (group-level users). */
-  allowAll: boolean
+  /** Everything this person can choose: "all", or the branches of a user. */
+  home: BranchFilter
   // Edited this session, in memory only. The lists in lib/data are changed too, so every other page sees it.
   branchList: Branch[]
   addBranch: (b: Omit<Branch, "id">) => Branch
@@ -24,23 +24,25 @@ const BranchContext = React.createContext<BranchContextValue | null>(null)
 
 export function BranchProvider({
   initialBranch,
-  allowAll,
+  home = "all",
   children,
 }: {
   initialBranch: BranchFilter
-  allowAll: boolean
+  home?: BranchFilter
   children: React.ReactNode
 }) {
-  const [branch, setBranch] = React.useState<BranchFilter>(initialBranch)
+  const [branch, choose] = React.useState<BranchFilter>(initialBranch)
   const [branchList, setBranchList] = React.useState<Branch[]>(() => [...branches])
   const [roomList, setRoomList] = React.useState<Room[]>(() => [...rooms])
 
-  const value = React.useMemo<BranchContextValue>(
-    () => ({
+  const value = React.useMemo<BranchContextValue>(() => {
+    // A user never leaves their own branches.
+    const setBranch = (next: BranchFilter) => choose(isWithin(next, home) ? next : home)
+    return {
       branch,
       setBranch,
-      allowAll,
-      branchList,
+      home,
+      branchList: home === "all" ? branchList : branchList.filter((b) => inFilter(b.id, home)),
       addBranch: (draft) => {
         const created = { ...draft, id: `BR-${draft.code}` }
         putBranch(created)
@@ -55,9 +57,9 @@ export function BranchProvider({
         // A closed branch cannot stay chosen in the header, and a zone whose branches changed is not what was chosen.
         const closed = patch.status && patch.status !== "Active"
         const moved = "zone" in patch && patch.zone !== current.zone
-        if ((closed && branch === id) || ((closed || moved) && branch.startsWith("zone:"))) setBranch(allowAll ? "all" : firstBranchId())
+        if ((closed && branch === id) || ((closed || moved) && branch.startsWith("zone:"))) setBranch(home)
       },
-      roomList,
+      roomList: home === "all" ? roomList : roomList.filter((r) => inFilter(r.branchId, home)),
       addRoom: (draft) => {
         putRoom({ ...draft, id: `RM-${crypto.randomUUID().slice(0, 8)}` })
         setRoomList([...rooms])
@@ -77,9 +79,8 @@ export function BranchProvider({
           setRoomList([...rooms])
         }
       },
-    }),
-    [branch, allowAll, branchList, roomList]
-  )
+    }
+  }, [branch, home, branchList, roomList])
   return <BranchContext.Provider value={value}>{children}</BranchContext.Provider>
 }
 

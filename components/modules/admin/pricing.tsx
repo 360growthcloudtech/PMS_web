@@ -3,12 +3,13 @@
 import { useMemo, useState } from "react"
 import type { ColDef, GridOptions, ICellRendererParams } from "ag-grid-community"
 import { NumberInput, Select, Textarea } from "@mantine/core"
-import { Droplets, Heart, LayoutGrid, Pencil, Pill, Plus, Scissors, Shapes, Sparkles, Tag, Tags, X, Zap } from "lucide-react"
+import { LayoutGrid, Pencil, Pill, Plus, Shapes, Tags, X } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
 import { DataGrid } from "@/components/data-grid"
 import { FormDialog, inDialog } from "@/components/form-dialog"
 import { inrFormatter } from "@/components/grid-cells"
+import { lookOf } from "@/components/modules/admin/category-dialogs"
 import { ItemIcon } from "@/components/modules/admin/item-icon"
 import { editablePrice, NO_PRICE, PRICE_GRID, PriceFilter, priceMatches, TwoLines } from "@/components/modules/admin/price-table"
 import { ProcedureDialog } from "@/components/modules/admin/procedure-dialog"
@@ -18,24 +19,11 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { saveItem, saveProcedure, useClinicSetup } from "@/components/use-clinic-setup"
 import { BigButton, OneScreen, StatStrip, TONES, type Stat } from "@/components/workbench"
-import { categoriesOf } from "@/lib/categories"
 import { branchName, inBranch, isSeveral } from "@/lib/data"
 import { stockKey } from "@/lib/stock"
 import { TAX_RATES, withTax } from "@/lib/tax"
 import type { InventoryItem, Procedure } from "@/lib/types"
 import { cn } from "@/lib/utils"
-
-type Look = Pick<Stat<string>, "icon" | "tone">
-const KINDS: Record<string, Look> = {
-  Hair: { icon: Scissors, tone: "violet" },
-  Aesthetic: { icon: Sparkles, tone: "rose" },
-  Skin: { icon: Droplets, tone: "sky" },
-  Laser: { icon: Zap, tone: "amber" },
-  Wellness: { icon: Heart, tone: "emerald" },
-}
-/** Categories the clinic typed in itself. */
-const OWN_KIND: Look = { icon: Tag, tone: "teal" }
-const lookOf = (category: string) => KINDS[category] ?? OWN_KIND
 
 /** Categories with a tile of their own; with more than this, the biggest keep theirs and the rest go under More. */
 const MAX_TILES = 5
@@ -137,7 +125,7 @@ const editColumn = <T extends { name: string }>(open: (row: T) => void): ColDef<
 
 export function PricingModule() {
   const { branch } = useBranch()
-  const { procedures, inventory } = useClinicSetup()
+  const { categories: master, procedures, inventory } = useClinicSetup()
   const [group, setGroup] = useState<Group>("all")
   const [dialog, setDialog] = useState<{ treatment?: Procedure; product?: InventoryItem; add?: "treatment" | "product" } | null>(null)
   const close = () => setDialog(null)
@@ -148,12 +136,12 @@ export function PricingModule() {
 
   // Biggest first, but in the usual order while they all fit.
   const categories = useMemo<Stat<Group>[]>(() => {
-    const all = categoriesOf(procedures).map((c) => ({ ...lookOf(c), id: `in:${c}` as Group, label: c, hint: `${c} treatments`, value: procedures.filter((p) => p.category === c).length }))
+    const all = master.map(({ name }) => ({ ...lookOf(name), id: `in:${name}` as Group, label: name, hint: `${name} treatments`, value: procedures.filter((p) => p.category === name).length }))
     return all.length > MAX_TILES ? all.sort((a, b) => b.value - a.value) : all
-  }, [procedures])
+  }, [master, procedures])
   const crowded = categories.length > MAX_TILES
   const rest = crowded ? categories.slice(MAX_TILES - 1) : []
-  // The last treatment of a category may just have moved to another one.
+  // The category may have been renamed or deleted.
   const shown = group.startsWith("in:") && !categories.some((c) => c.id === group) ? "all" : group
   const isProducts = shown === "products"
 

@@ -1,22 +1,37 @@
 # Skinfinity Derma — Patient Management System (POC)
 
 UI-only proof of concept of the PMS described in `Patient_Management_System_Proposal.pdf`.
-One Next.js app serves three portals over a single, centralised (dummy) data layer.
+One Next.js app for the clinic, over a single, centralised (dummy) data layer. Patients use the separate `patient-app`.
 
 ```bash
 npm install
 npm run dev        # http://localhost:3000
 ```
 
-Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password, or with the demo PIN `1234`. Patients sign in at `/login/patient`.
+Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password, or with the demo PIN `1234`.
 
-## Portals
+## Portal
 
 | Portal | Route | Signed in as | Highlights |
 | --- | --- | --- | --- |
-| Patient | `/patient` | Ananya Sharma | Online booking with live slot availability, records (prescriptions, photos, diet charts, consents), bills & packages, loyalty card, feedback → Google review |
-| Doctor | `/doctor` | Dr. Meera Kapoor | Today view with "now seeing" + quick notes, live queue, schedule (day/week/month), patient charts, prescription builder, performance |
-| Clinic (all staff) | `/super-admin` | Vikram Malhotra | One sign-in for everyone. Everyone sees the full menu; doctors also get their own dashboard (today and performance) and extra profile sections. Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
+| Clinic (all staff) | `/super-admin` | Vikram Malhotra | One sign-in for everyone. Everyone sees the full menu; users see what their access allows; doctors also get their own dashboard (today and performance) and extra profile sections. Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
+
+## Clinic check
+
+`/super-admin/clinic-check`: every branch sends 10 photos a day of fixed places, taken with the camera or uploaded. They can be
+sent only when all 10 are there. The super admin, an admin, or a user with "Edit" on this area marks each one good or not good
+with a note; the branch takes only that photo again. The places are in `lib/clinic-check.ts`. The photos live in memory for the
+session only, until there is a file server.
+
+## User management
+
+Only the super admin sees this part of the menu.
+
+- **Users** (`/super-admin/clinic-users`): add a user, choose the zones or branches they look after, and give a role.
+- **User roles** (`/super-admin/user-roles`): ready-made access. Each area has a level: no access, numbers, list, details or edit.
+
+A user sees only their own branches, and as much of each page as the level allows. The areas and levels are in
+`lib/user-access.ts`, the in-memory store in `components/use-clinic-users.ts`. The backend must check both again.
 
 Use the branch switcher in the header to change branch or view "All branches", and ⌘K / Ctrl+K to search patients and pages.
 
@@ -26,12 +41,12 @@ Use the branch switcher in the header to change branch or view "All branches", a
 lib/data/          Centralised dummy data — the only place to swap in real APIs
   master.ts        branches, staff, procedures, rooms, inventory, WhatsApp templates
   generated.ts     seeded patients, appointments, invoices, packages, loyalty, clinical records…
-  index.ts         lookups, selectors and report aggregates used by every portal
+  index.ts         lookups, selectors and report aggregates used by every page
 lib/types.ts       domain model
-lib/navigation.ts  sidebar config for all three portals
+lib/navigation.ts  sidebar config
 components/
-  modules/         page-level modules (admin = Super Admin operations, doctor, patient, super-admin, shared patient chart)
-  shell/           sidebar + header shared by all portals
+  modules/         page-level modules (admin = clinic operations, doctor = doctor dashboard, shared patient chart)
+  shell/           sidebar + header
   data-grid.tsx    AG Grid Community wrapper themed with the shadcn tokens (light/dark)
   appointment-store.tsx  in-session state so bookings/status changes show across screens
   ui/              shadcn/ui components

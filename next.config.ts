@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  // Old sign-in addresses; the clinic now has one sign-in page.
-  redirects: async () => ["/login", "/login/super-admin", "/login/doctor"].map((source) => ({ source, destination: "/", permanent: false })),
+  // Old sign-in pages and the doctor and patient portals; everything is in the clinic portal now.
+  redirects: async () => ["/login/:path*", "/doctor/:path*", "/patient/:path*"].map((source) => ({ source, destination: "/", permanent: false })),
   turbopack: {
     rules: {
       "*.css": {

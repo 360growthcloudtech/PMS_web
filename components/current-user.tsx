@@ -2,17 +2,21 @@
 
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
 import { useClinicSetup } from "@/components/use-clinic-setup"
-import { CURRENT_USERS, type BranchFilter } from "@/lib/data"
+import { setupOf, useClinicUsers } from "@/components/use-clinic-users"
+import { filterName, OWNER, placeFilter, type BranchFilter } from "@/lib/data"
 import { ROLE_LABELS } from "@/lib/format"
 import { signedInId, subscribeToSession } from "@/lib/session"
-import type { PortalKey, Role } from "@/lib/types"
+import type { UserLevels } from "@/lib/user-access"
+import type { Role } from "@/lib/types"
 
 export interface CurrentUser {
   id: string
   name: string
   subtitle: string
   branchId: BranchFilter
-  role: Role | "patient"
+  role: Role
+  /** What a user may see and do. Missing for everyone else. */
+  levels?: UserLevels
 }
 
 const CurrentUserContext = createContext<CurrentUser | null>(null)
@@ -24,24 +28,25 @@ export function useCurrentUser() {
   return user
 }
 
-/** The person using this portal. The server cannot know who signed in to the clinic portal, so until the browser says, `known` is false and this is the super admin. */
-export function usePortalUser(portalKey: PortalKey): { user: CurrentUser; known: boolean } {
+/** The person signed in. The server cannot know who that is, so until the browser says, `known` is false and this is the super admin. */
+export function usePortalUser(): { user: CurrentUser; known: boolean } {
   const signedIn = useSyncExternalStore(subscribeToSession, signedInId, () => null)
   const { staff } = useClinicSetup()
+  const users = useClinicUsers()
   const user = useMemo<CurrentUser>(() => {
-    if (portalKey === "patient") return { ...CURRENT_USERS.patient, role: "patient" }
-    const owner = CURRENT_USERS["super-admin"]
-    const id = portalKey === "doctor" ? CURRENT_USERS.doctor.id : signedIn
-    const person = staff.find((s) => s.id === id) ?? staff.find((s) => s.id === owner.id)!
+    const person = staff.find((s) => s.id === signedIn) ?? staff.find((s) => s.id === OWNER.id)!
+    const setup = person.role === "user" ? setupOf(person, users) : undefined
+    const place = setup && placeFilter(setup.place)
     return {
       id: person.id,
       name: person.name,
-      subtitle: person.id === owner.id ? owner.subtitle : person.speciality || ROLE_LABELS[person.role],
-      branchId: person.role === "super_admin" || person.role === "admin" ? "all" : person.branchId,
+      subtitle: person.id === OWNER.id ? OWNER.subtitle : place ? `User, ${filterName(place)}` : person.speciality || ROLE_LABELS[person.role],
+      branchId: person.role === "super_admin" || person.role === "admin" ? "all" : (place ?? person.branchId),
       role: person.role,
+      levels: setup?.levels,
     }
-  }, [portalKey, signedIn, staff])
-  return { user, known: portalKey !== "super-admin" || signedIn !== null }
+  }, [signedIn, staff, users])
+  return { user, known: signedIn !== null }
 }
 
 /** Shown to everyone else on pages that list one doctor's own work. */

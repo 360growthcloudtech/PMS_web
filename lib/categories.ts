@@ -1,9 +1,17 @@
-import type { Procedure, ProcedureCategory } from "@/lib/types"
+import type { Category } from "@/lib/types"
 
-export const BASE_CATEGORIES: ProcedureCategory[] = ["Hair", "Aesthetic", "Skin", "Laser", "Wellness"]
+/** The master list of treatment categories, in the order shown everywhere. Sample data: it starts the same after every refresh.
+ * Use `saveCategory` and `removeCategory` from components/use-clinic-setup, which also update open screens. */
+export const categories: Category[] = [
+  { id: "Hair", name: "Hair", note: "Hair fall, regrowth and transplant", icon: "scissors", tone: "violet" },
+  { id: "Aesthetic", name: "Aesthetic", note: "Injectables, facials and lifting", icon: "sparkles", tone: "rose" },
+  { id: "Skin", name: "Skin", note: "Acne, scars and everyday skin care", icon: "droplets", tone: "sky" },
+  { id: "Laser", name: "Laser", note: "Hair reduction, toning and pigmentation", icon: "zap", tone: "amber" },
+  { id: "Wellness", name: "Wellness", note: "Drips, diet and nutrition", icon: "heart", tone: "emerald" },
+]
 
-/** The usual categories, then the ones typed in while adding treatments. */
-export function categoriesOf(procedures: Procedure[]) {
-  const own = new Set(procedures.map((p) => p.category).filter((c) => !BASE_CATEGORIES.includes(c)))
-  return [...BASE_CATEGORIES, ...[...own].sort((a, b) => a.localeCompare(b))]
-}
+/** Bills use these for visits and shop items. */
+export const RESERVED_CATEGORIES = ["Consultation", "Product"]
+
+/** Treatments and bills hold the name; this stays the same when a category is renamed. */
+export const categoryKey = (name: string) => categories.find((c) => c.name === name)?.id ?? name

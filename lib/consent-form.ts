@@ -1,3 +1,4 @@
+import { categoryKey } from "@/lib/categories"
 import { procedures } from "@/lib/data/master"
 import { fillText } from "@/lib/placeholders"
 import type { Consent, ConsentSection, ConsentWording, Procedure } from "@/lib/types"
@@ -191,7 +192,7 @@ const wordingOf = ({ about, risks, care }: Kind): ConsentWording => ({
   sections: [section("about", each((l) => `<p>${about[l]}</p>`)), section("risks", bullets(risks)), section("care", bullets(care)), section("declaration", bullets(DECLARATION))],
 })
 
-const kindOf = (p: Procedure) => BY_PROCEDURE[p.id] ?? BY_CATEGORY[p.category]
+const kindOf = (p: Procedure) => BY_PROCEDURE[p.id] ?? BY_CATEGORY[categoryKey(p.category)]
 const NAMES: Record<keyof typeof KINDS, string> = { injection: "Injections & fillers", surgery: "Minor surgery", skin: "Peels & facials", laser: "Laser treatments", drip: "IV drips" }
 
 export const CONSENT_TEMPLATES: ConsentTemplate[] = [

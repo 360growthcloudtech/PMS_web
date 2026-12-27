@@ -18,7 +18,7 @@ const levels = (edit: string, view = ""): Levels => Object.fromEntries(AREA_IDS.
 /** Ready-made sets of permissions to start from. */
 export const ACCESS_PRESETS: Record<string, { hint: string; levels: Levels }> = {
   Administrator: { hint: "Everything, including staff and prices", levels: levels(AREA_IDS.join(" ")) },
-  Manager: { hint: "Runs the clinic day to day", levels: levels("appointments patients chat billing packages inventory", "consents reports prices staff") },
+  "Day to day": { hint: "Runs the clinic day to day", levels: levels("appointments patients chat billing packages inventory", "consents reports prices staff") },
   Doctor: { hint: "Patients, notes and consents", levels: levels("appointments patients chat notes photos consents", "packages prices reports") },
   Therapist: { hint: "Treats patients, no money", levels: levels("photos consents", "appointments patients notes") },
   "Front desk": { hint: "Booking, patients and bills", levels: levels("appointments patients chat billing packages", "consents prices") },
@@ -28,7 +28,7 @@ export const ACCESS_PRESETS: Record<string, { hint: string; levels: Levels }> = 
 const ROLE_PRESET: Record<Role, string> = {
   super_admin: "Administrator",
   admin: "Administrator",
-  manager: "Manager",
+  user: "Day to day",
   doctor: "Doctor",
   therapist: "Therapist",
   counsellor: "Front desk",

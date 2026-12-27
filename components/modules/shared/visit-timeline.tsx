@@ -214,7 +214,8 @@ function RecordBlock({ record, removable }: { record: VisitRecord; removable: bo
 }
 
 export interface VisitActions {
-  onAdd: (kind: RecordKind, appointment?: Appointment) => void
+  /** Missing when this person may not add records. */
+  onAdd?: (kind: RecordKind, appointment?: Appointment) => void
   /** Missing when this person may not bill. */
   onBill?: (visit: Visit, blank: boolean) => void
   onOpenBill: (bill: Invoice) => void
@@ -264,7 +265,7 @@ export function VisitCard({ visit, actions, consent }: { visit: Visit; actions: 
           </div>
           {!off && (
             <div className="flex items-center gap-2 py-2 max-sm:pl-3">
-              <AddRecordMenu onAdd={(kind) => actions.onAdd(kind, a)} onAnotherBill={bills.length && actions.onBill ? () => actions.onBill?.(visit, true) : undefined} />
+              {actions.onAdd && <AddRecordMenu onAdd={(kind) => actions.onAdd?.(kind, a)} onAnotherBill={bills.length && actions.onBill ? () => actions.onBill?.(visit, true) : undefined} />}
               {a && !bills.length && actions.onBill && (
                 <Button size="sm" className="text-[13px]!" onClick={() => actions.onBill?.(visit, false)}>
                   <Receipt /> Create bill

@@ -348,7 +348,7 @@ const copyOrder = (items: InventoryItem[]) => {
 }
 
 export function PharmacyDashboard({ base }: { base: string }) {
-  const { branch, setBranch } = useBranch()
+  const { branch, setBranch, home } = useBranch()
   const { invoices } = useClinicRecords()
   const { inventory } = useClinicSetup()
   const { waiting: allWaiting, given: allGiven, prescriptions } = usePharmacy()
@@ -463,7 +463,7 @@ export function PharmacyDashboard({ base }: { base: string }) {
             Only {formatDateShort(range.from)}
           </FilterChip>
         )}
-        {branch !== "all" && <FilterChip onClear={() => setBranch("all")}>{filterName(branch)}</FilterChip>}
+        {branch !== home && <FilterChip onClear={() => setBranch(home)}>{filterName(branch)}</FilterChip>}
         <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground max-lg:hidden">Stock and waiting patients are always as of now</p>
         <Button variant="outline" size="sm" className="text-[13px]!" onClick={() => setOpen({ kind: "in" })}>
           <PackagePlus /> Add stock

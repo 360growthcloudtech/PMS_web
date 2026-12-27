@@ -7,14 +7,12 @@ import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
-import { isSeen, markRead, sendMessage, unreadFor, useChat, type ChatMessage, type ChatSide } from "@/components/use-chat"
+import { isSeen, markRead, sendMessage, unreadFor, useChat, type ChatMessage } from "@/components/use-chat"
 import { useClinicSettings } from "@/components/use-clinic-settings"
 import { CHAT_CATEGORIES, CHAT_PLACEHOLDERS, chatValues, type ChatTemplate } from "@/lib/chat-templates"
 import { getPatient, staffName } from "@/lib/data"
 import { fillText } from "@/lib/placeholders"
 import { cn } from "@/lib/utils"
-
-const PATIENT_REPLIES = ["I want to change my appointment.", "I have a question about my medicines.", "I have some redness after the session."]
 
 /** Every template from Utility › Chat templates, to search and pick from. */
 function TemplatePicker({ templates, onPick }: { templates: ChatTemplate[]; onPick: (t: ChatTemplate) => void }) {
@@ -74,8 +72,8 @@ function dayLabel(at: string) {
   return day === now.toDateString() ? "Yesterday" : dayFormat.format(new Date(at))
 }
 
-function Bubble({ message, side, seen, showName }: { message: ChatMessage; side: ChatSide; seen: boolean; showName: boolean }) {
-  const mine = message.from === side
+function Bubble({ message, seen, showName }: { message: ChatMessage; seen: boolean; showName: boolean }) {
+  const mine = message.from === "clinic"
   return (
     <li className={cn("flex max-w-[80%] flex-col gap-0.5 text-[13px]", mine ? "items-end self-end" : "items-start self-start")}>
       {showName && <span className="px-1 text-xs text-muted-foreground">{staffName(message.byId)}</span>}
@@ -88,8 +86,8 @@ function Bubble({ message, side, seen, showName }: { message: ChatMessage; side:
   )
 }
 
-/** One patient's conversation with the clinic. Both portals show it, each from its own `side`. */
-export function ChatPanel({ patientId, side, authorId, title, note, className }: { patientId: string; side: ChatSide; authorId: string; title: string; note: string; className?: string }) {
+/** One patient's conversation with the clinic, seen from the clinic's side. */
+export function ChatPanel({ patientId, authorId, title, note, className }: { patientId: string; authorId: string; title: string; note: string; className?: string }) {
   const chat = useChat()
   const { chatTemplates } = useClinicSettings()
   const { appointments } = useAppointments()
@@ -97,7 +95,7 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
   const field = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const messages = chat?.messages.filter((m) => m.patientId === patientId) ?? []
-  const lastUnread = unreadFor(chat, side, patientId).at(-1)?.at
+  const lastUnread = unreadFor(chat, "clinic", patientId).at(-1)?.at
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
@@ -106,11 +104,11 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
   // Opening the conversation, or coming back to its tab, counts as reading it.
   useEffect(() => {
     if (!lastUnread) return
-    const mark = () => document.visibilityState === "visible" && markRead(patientId, side, lastUnread)
+    const mark = () => document.visibilityState === "visible" && markRead(patientId, "clinic", lastUnread)
     mark()
     document.addEventListener("visibilitychange", mark)
     return () => document.removeEventListener("visibilitychange", mark)
-  }, [patientId, side, lastUnread])
+  }, [patientId, lastUnread])
 
   if (!chat) return <Skeleton className={cn("h-[34rem] rounded-xl", className)} />
 
@@ -119,13 +117,13 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
     // After the list has closed and given its focus back.
     setTimeout(() => field.current?.focus(), 50)
   }
-  const quick = side === "patient" ? PATIENT_REPLIES.map((q) => ({ key: q, label: q, pick: () => setText(q) })) : chatTemplates.filter((t) => t.pinned).map((t) => ({ key: t.id, label: t.title, pick: () => apply(t) }))
+  const quick = chatTemplates.filter((t) => t.pinned).map((t) => ({ key: t.id, label: t.title, pick: () => apply(t) }))
   // For example a visit date, for a patient with nothing booked.
-  const blanks = side === "clinic" ? CHAT_PLACEHOLDERS.filter((p) => text.includes(`{${p.key}}`)) : []
+  const blanks = CHAT_PLACEHOLDERS.filter((p) => text.includes(`{${p.key}}`))
 
   const send = () => {
     if (!text.trim() || blanks.length) return
-    sendMessage({ patientId, from: side, byId: authorId, text: text.trim() })
+    sendMessage({ patientId, from: "clinic", byId: authorId, text: text.trim() })
     setText("")
   }
 
@@ -152,7 +150,7 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
                 {day}
               </li>
             ),
-            <Bubble key={m.id} message={m} side={side} seen={isSeen(chat, m)} showName={m.from === "clinic" && (newDay || prev.byId !== m.byId)} />,
+            <Bubble key={m.id} message={m} seen={isSeen(chat, m)} showName={m.from === "clinic" && (newDay || prev.byId !== m.byId)} />,
           ]
         })}
         {!messages.length && <li className="m-auto text-center text-[13px] text-muted-foreground">No messages yet. Write the first one below.</li>}
@@ -180,7 +178,7 @@ export function ChatPanel({ patientId, side, authorId, title, note, className }:
           </p>
         )}
         <div className="flex items-end gap-2">
-          {side === "clinic" && <TemplatePicker templates={chatTemplates} onPick={apply} />}
+          <TemplatePicker templates={chatTemplates} onPick={apply} />
           <textarea
             ref={field}
             aria-label="Message"

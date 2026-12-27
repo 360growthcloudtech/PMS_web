@@ -54,6 +54,7 @@ import { dayDiff } from "@/lib/data/seed"
 import { formatDate, formatINR, formatTime } from "@/lib/format"
 import { NO_ALLERGIES } from "@/lib/medical"
 import type { Appointment, DietChart, Invoice, Prescription, RecordKind, VisitRecord } from "@/lib/types"
+import type { UserArea } from "@/lib/user-access"
 import { cn } from "@/lib/utils"
 
 const SHOW = ["All visits", "Upcoming", "Completed", "With prescription", "Not billed", "Payment due"] as const
@@ -72,7 +73,8 @@ function InfoRow({ icon: Icon, children }: { icon: typeof Phone; children: React
 }
 
 /** Everything on the patient's file, with each record and bill placed on the visit it belongs to. */
-function useChart(patientId: string) {
+function useChart(patientId: string, hide: { bills: boolean; notes: boolean }) {
+  const { bills: hideBills, notes: hideNotes } = hide
   const { appointments: all } = useAppointments()
   const session = useClinicRecords()
 
@@ -101,6 +103,10 @@ function useChart(patientId: string) {
     const bills = session.invoices.filter((i) => i.patientId === patientId).reverse()
     for (const b of bills) place((a) => a.id === b.appointmentId).bills.push(b)
 
+    for (const v of [...visits, loose]) {
+      if (hideBills) v.bills = []
+      if (hideNotes) Object.assign(v, { records: [], photos: [] })
+    }
     const records = [...visits, loose].flatMap((v) => v.records)
     return {
       visits,
@@ -114,14 +120,14 @@ function useChart(patientId: string) {
       diet: patientDietCharts(patientId),
       consents: withSavedConsents(patientConsents(patientId), session.consents.filter((c) => c.patientId === patientId)),
     }
-  }, [all, session, patientId])
+  }, [all, session, patientId, hideBills, hideNotes])
 }
 
 export function PatientChart({ patientId, backHref }: { patientId: string; backHref: string }) {
   const user = useCurrentUser()
   const isDoctor = user.role === "doctor"
   const patient = usePatients().find((p) => p.id === patientId)
-  const { visits, loose, photos, bills, added, records, loyalty, packages, diet, consents } = useChart(patientId)
+  const { visits, loose, photos, bills, added, records, loyalty, packages, diet, consents } = useChart(patientId, { bills: !!user.levels && user.levels.billing !== "edit", notes: !!user.levels && user.levels.notes !== "edit" })
 
   const chat = useChat()
   const tabParam = useSearchParams().get("tab")
@@ -140,13 +146,15 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
   if (!patient) return <p className="text-muted-foreground">Patient not found.</p>
 
   const me = user.id
-  // Everyone for now; permissions will decide later.
-  const canBill = true
+  // A user works only in the parts they may edit. Everyone else for now; permissions will decide later.
+  const may = (area: UserArea) => !user.levels || user.levels[area] === "edit"
+  const canBill = may("billing")
+  const canWrite = may("notes")
   const isUpcoming = (a: Appointment) => a.date >= TODAY && !CLOSED.includes(a.status)
   const upcoming = visits.map((v) => v.appointment).filter(isUpcoming).reverse()
   const next = upcoming.at(0)
   const todayVisit = visits.find((v) => v.appointment.date === TODAY && canBeBilled(v.appointment))?.appointment
-  const unbilled = visits.filter((v) => !v.bills.length && canBeBilled(v.appointment))
+  const unbilled = canBill ? visits.filter((v) => !v.bills.length && canBeBilled(v.appointment)) : []
   // Other staff enter prescriptions on behalf of the treating doctor.
   const doctorFor = (a?: Appointment) => (isDoctor ? me : ((a ?? visits[0]?.appointment)?.doctorId ?? me))
 
@@ -165,7 +173,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
   const hasLoose = loose.records.length + loose.photos.length + loose.bills.length > 0
 
   const actions: VisitActions = {
-    onAdd: (kind, appointment) => setAdding({ kind, appointment }),
+    onAdd: canWrite ? (kind, appointment) => setAdding({ kind, appointment }) : undefined,
     onBill: canBill ? (visit, blank) => setBilling({ visit, blank }) : undefined,
     onOpenBill: setPreview,
     onCollect: canBill ? setCollecting : undefined,
@@ -177,7 +185,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
   const paid = bills.reduce((s, b) => s + b.paid, 0)
   const prescriptions = records.flatMap((r) => (r.kind === "prescription" ? [r.prescription] : [])).sort((a, b) => b.date.localeCompare(a.date))
   const fileCount = photos.length + records.reduce((n, r) => n + (r.kind === "files" ? r.files.length : 0), 0)
-  const tabs = [
+  const tabs = ([
     ["visits", "Visits", CalendarDays, visits.length],
     ["billing", "Billing", Receipt, bills.length],
     ["rx", "Prescriptions", Pill, prescriptions.length],
@@ -187,7 +195,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
     ["loyalty", "Loyalty", Gift, null],
     ["diet", "Diet", Salad, diet.length],
     ["chat", "Chat", MessagesSquare, unreadFor(chat, "clinic", patientId).length],
-  ] as const
+  ] as const).filter(([value]) => (value === "billing" ? canBill : value === "packages" || value === "loyalty" ? may("packages") : ["rx", "files", "consents", "diet"].includes(value) ? canWrite : true))
   // Kept in the address so notifications can link to a tab and a refresh stays on it.
   const tab = tabs.find(([value]) => value === tabParam)?.[0] ?? "visits"
 
@@ -259,11 +267,10 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
             {(patient.occupation || patient.language) && <InfoRow icon={UserRound}>{[patient.occupation, patient.language && `Speaks ${patient.language}`].filter(Boolean).join(" · ")}</InfoRow>}
             {patient.abhaId && <InfoRow icon={IdCard}>ABHA {patient.abhaId}</InfoRow>}
           </div>
-          <dl className="grid grid-cols-4 divide-x rounded-xl border bg-muted/40 max-sm:w-full max-sm:grid-cols-2 max-sm:divide-x-0">
+          <dl className={cn("grid divide-x rounded-xl border bg-muted/40 max-sm:w-full max-sm:grid-cols-2 max-sm:divide-x-0", canBill ? "grid-cols-4" : "grid-cols-2")}>
             {[
               { label: "Visits", value: visits.filter((v) => v.appointment.status === "Completed").length },
-              { label: "Lifetime value", value: formatINR(patient.totalSpent) },
-              { label: "Due", value: formatINR(patient.pendingDue), alert: patient.pendingDue > 0 },
+              ...(canBill ? [{ label: "Lifetime value", value: formatINR(patient.totalSpent) }, { label: "Due", value: formatINR(patient.pendingDue), alert: patient.pendingDue > 0 }] : []),
               { label: "Points", value: patient.loyaltyPoints },
             ].map((s) => (
               <div key={s.label} className="px-3 py-1.5">
@@ -307,7 +314,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
         </div>
       </header>
 
-      <div className="-mt-2 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className={cn("-mt-2 grid items-start gap-4", canWrite && "lg:grid-cols-[minmax(0,1fr)_280px]")}>
         <Tabs value={tab} onValueChange={(value) => window.history.replaceState(null, "", `?tab=${value}`)} className="@container min-w-0">
           <TabsList className="grid h-auto! w-full grid-cols-3 gap-1 rounded-xl border bg-card p-1 shadow-xs @min-[48rem]:flex">
             {tabs.map(([value, label, Icon, count]) => (
@@ -336,7 +343,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
                 {shown.length} of {visits.length} visits
               </span>
               <span className="ml-auto">
-                <AddRecordMenu label="Add without a visit" onAdd={(kind) => setAdding({ kind })} />
+                {canWrite && <AddRecordMenu label="Add without a visit" onAdd={(kind) => setAdding({ kind })} />}
               </span>
             </div>
             {groups.map((g) => (
@@ -349,7 +356,7 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
                       visit={v}
                       actions={actions}
                       consent={
-                        consent && (
+                        consent && canWrite && (
                           <ConsentDialog patient={patient} consents={consents} upcoming={upcoming} procedureId={consent.procedureId}>
                             <Button size="xs" variant="outline">
                               <FileSignature /> Consent needed
@@ -449,10 +456,10 @@ export function PatientChart({ patientId, backHref }: { patientId: string; backH
           </TabsContent>
 
           <TabsContent value="chat" className="mt-1">
-            <ChatPanel patientId={patient.id} side="clinic" authorId={me} title={`Chat with ${patient.name}`} note="The patient reads and replies in the patient app." />
+            <ChatPanel patientId={patient.id} authorId={me} title={`Chat with ${patient.name}`} note="The patient reads and replies in the patient app." />
           </TabsContent>
         </Tabs>
-        <MedicalPanel patient={patient} packages={packages} records={records.filter((r) => added.has(r))} />
+        {canWrite && <MedicalPanel patient={patient} packages={may("packages") ? packages : []} records={records.filter((r) => added.has(r))} />}
       </div>
 
       {booking && <BookAppointmentDialog branchId={patient.branchId} trigger={null} open onOpenChange={(o) => !o && setBooking(null)} initialPatientId={patient.id} initialProcedureId={booking.procedureId} />}

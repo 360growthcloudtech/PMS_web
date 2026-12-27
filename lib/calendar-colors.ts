@@ -1,5 +1,5 @@
-import { getProcedure, procedures, staff } from "@/lib/data"
-import { categoriesOf } from "@/lib/categories"
+import { getProcedure, staff } from "@/lib/data"
+import { categories, categoryKey } from "@/lib/categories"
 
 const CATEGORY_COLORS: Record<string, string> = {
   Consultation: "#64748b",
@@ -14,12 +14,13 @@ const MORE_COLORS = ["#d946ef", "#84cc16", "#14b8a6", "#f97316", "#6366f1", "#a1
 
 /** Categories the clinic adds get the spare colours. */
 export function categoryColor(name: string) {
-  if (CATEGORY_COLORS[name]) return CATEGORY_COLORS[name]
-  const own = categoriesOf(procedures).filter((c) => !CATEGORY_COLORS[c])
-  return MORE_COLORS[Math.max(0, own.indexOf(name)) % MORE_COLORS.length]
+  const key = categoryKey(name)
+  if (CATEGORY_COLORS[key]) return CATEGORY_COLORS[key]
+  const own = categories.filter((c) => !CATEGORY_COLORS[c.id])
+  return MORE_COLORS[Math.max(0, own.findIndex((c) => c.id === key)) % MORE_COLORS.length]
 }
 
-export const categoryColors = () => Object.fromEntries(["Consultation", ...categoriesOf(procedures)].map((c) => [c, categoryColor(c)]))
+export const categoryColors = () => Object.fromEntries(["Consultation", ...categories.map((c) => c.name)].map((c) => [c, categoryColor(c)]))
 
 const STAFF_COLORS = ["#e57380", "#6fa37a", "#e8935c", "#5d7a2e", "#ec7fae", "#b08575", "#5b8fc7", "#d1a552"]
 

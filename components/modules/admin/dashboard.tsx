@@ -249,7 +249,7 @@ function todosFor(board: Dashboard, base: string, unread: { count: number; patie
 }
 
 export function AdminDashboard({ base }: { base: string }) {
-  const { branch, setBranch, roomList, branchList } = useBranch()
+  const { branch, setBranch, home, roomList, branchList } = useBranch()
   const { appointments } = useAppointments()
   const patients = usePatients()
   const feedback = useReviews()
@@ -308,7 +308,7 @@ export function AdminDashboard({ base }: { base: string }) {
             Only {formatDateShort(range.from)}
           </FilterChip>
         )}
-        {branch !== "all" && <FilterChip onClear={() => setBranch("all")}>{filterName(branch)}</FilterChip>}
+        {branch !== home && <FilterChip onClear={() => setBranch(home)}>{filterName(branch)}</FilterChip>}
         {doctorId && <FilterChip onClear={() => setPickedDoctor(undefined)}>{staffName(doctorId)}</FilterChip>}
         {category && <FilterChip onClear={() => setCategory(undefined)}>{category}</FilterChip>}
         <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground max-lg:hidden">{board.beforeDays ? board.days === 1 ? `Arrows compare with the day before${range.to === TODAY ? "; today is not over yet" : ""}` : `Arrows compare with the ${board.beforeDays} days before, per day` : "No earlier records to compare with"}</p>
