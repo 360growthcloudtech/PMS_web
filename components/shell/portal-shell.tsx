@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation"
 import { Suspense, useEffect, useMemo } from "react"
 import { AppointmentStoreProvider } from "@/components/appointment-store"
+import { LockScreen } from "@/components/auth/lock-screen"
 import { BranchProvider } from "@/components/branch-context"
 import { CurrentUserProvider, useCurrentUser, usePortalUser } from "@/components/current-user"
 import { AreaPage, UserHome, NoAccess } from "@/components/modules/user-management/area-page"
@@ -39,6 +40,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const portal = useMemo(() => portalFor(user.role, user.levels), [user.role, user.levels])
   return (
     <CurrentUserProvider value={user}>
+      <LockScreen />
       {/* Keyed so that nothing chosen by one person stays for the next. */}
       <BranchProvider key={user.levels ? `${user.id} ${user.branchId}` : user.id} initialBranch={user.branchId} home={user.levels && user.branchId}>
         <AppointmentStoreProvider>

@@ -8,7 +8,14 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password, or with the demo PIN `1234`.
+Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password.
+
+- **Password, then PIN.** A browser can keep the password but not the PIN, so everyone types the PIN too. The first time each person chooses one.
+- **The super admin** gets a code by email instead of the PIN step (demo code in `lib/otp.ts`, shown on the screen).
+- **After that only the PIN:** the screen locks after `LOCK_MINUTES` without work (`lib/pin.ts`), or with "Lock screen" in the menu of your name. Open forms stay as they were.
+- **Forgot the PIN:** a code by email, then a new PIN.
+
+The screens are not connected to the backend yet; the demo keeps the PINs in the browser and protects nothing.
 
 ## Portal
 

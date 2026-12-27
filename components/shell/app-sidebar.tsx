@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Suspense, useEffect, useRef, useState } from "react"
-import { ChevronRight, ChevronsUpDown, LogOut, UserRound } from "lucide-react"
+import { ChevronRight, ChevronsUpDown, Lock, LogOut, UserRound } from "lucide-react"
 import { BrandLogo } from "@/components/brand-logo"
 import { useCurrentUser } from "@/components/current-user"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -29,6 +29,7 @@ import {
 import { ORGANISATION } from "@/lib/data"
 import { initials } from "@/lib/format"
 import { type NavGroup, type PortalConfig } from "@/lib/navigation"
+import { lock, signOut } from "@/lib/session"
 
 function isActive(pathname: string, href: string, base: string) {
   if (href === base) return pathname === base
@@ -164,8 +165,12 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
                     Profile
                   </Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => lock()}>
+                  <Lock />
+                  Lock screen
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/">
+                  <Link href="/" onClick={signOut}>
                     <LogOut />
                     Logout
                   </Link>
