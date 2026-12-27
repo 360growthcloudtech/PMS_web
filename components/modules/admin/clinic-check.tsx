@@ -2,29 +2,29 @@
 
 import { useRef, useState } from "react"
 import { DatePickerInput } from "@mantine/dates"
-import { ArrowLeft, ArrowRight, Bed, Building2, Camera, CameraOff, Check, CheckCheck, ChevronRight, Clock3, ConciergeBell, DoorOpen, Droplets, Hourglass, IdCard, ImageUp, Pill, Send, Sofa, Stethoscope, ThumbsDown, ThumbsUp, TriangleAlert, Wrench, X, type LucideIcon } from "lucide-react"
+import { ArrowLeft, ArrowRight, Bed, Building2, Camera, CameraOff, Check, CheckCheck, ChevronRight, Clock3, ConciergeBell, DoorOpen, Droplets, Hourglass, IdCard, ImageUp, Pill, QrCode, Send, Sofa, Stethoscope, ThumbsDown, ThumbsUp, TriangleAlert, Wrench, X, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 import { useBranch } from "@/components/branch-context"
-import { CameraDialog } from "@/components/camera-dialog"
 import { useCurrentUser } from "@/components/current-user"
 import { FormDialog } from "@/components/form-dialog"
+import { PhoneCodeDialog } from "@/components/phone-code-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Tip } from "@/components/ui/tooltip"
+import { useHandheld } from "@/hooks/use-handheld"
 import { addCheckPhoto, markPhoto, markRestGood, sendCheck, useClinicChecks } from "@/components/use-clinic-checks"
 import { StatStrip, type Stat } from "@/components/workbench"
-import { BAD_REASONS, CHECK_SPOTS, CHECK_STATUS, checkStatus, photosOf, SPOT_IDS, type CheckPhoto, type CheckSpot, type CheckStatus, type ClinicCheck } from "@/lib/clinic-check"
+import { makeCheckPhoto, PhotoProblem } from "@/lib/check-photo"
+import { BAD_REASONS, CHECK_SPOTS, CHECK_STATUS, checkStatus, photosOf, SPOT_IDS, type CheckBranch, type CheckPhoto, type CheckSpot, type CheckStatus, type ClinicCheck } from "@/lib/clinic-check"
 import { inFilter, isSeveral, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatTime } from "@/lib/format"
-import { readPhoto } from "@/lib/photo"
-import { localDay, takenAt } from "@/lib/photo-date"
+import { distanceText, metresApart, placeText } from "@/lib/place"
 import type { Branch } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-const MAX_PHOTO_MB = 20
 const ICONS: Record<CheckSpot, LucideIcon> = { entrance: DoorOpen, desk: ConciergeBell, waiting: Sofa, deskTeam: IdCard, treatmentTeam: Stethoscope, consultation: Building2, treatment: Bed, tools: Wrench, pharmacy: Pill, washroom: Droplets }
 const STATUS_CLASS: Record<CheckStatus, string> = {
   none: "border-rose-600/30 bg-rose-500/10 text-rose-700 dark:text-rose-400",
@@ -56,25 +56,26 @@ function Picture({ spot, photo, className }: { spot: CheckSpot; photo: CheckPhot
   )
 }
 
-/** Take a photo here, or choose one that is already on the device. */
-function AddPhoto({ spot, branchId, again }: { spot: CheckSpot; branchId: string; again: boolean }) {
+const checkBranch = (b: Branch): CheckBranch => ({ name: `${b.name}, ${b.city}`, place: b.place })
+
+/** For one photo: the camera when the portal is open on a phone or tablet, and a photo already on the device. */
+function AddPhoto({ spot, branch, again }: { spot: CheckSpot; branch: Branch; again: boolean }) {
   const camera = useRef<HTMLInputElement>(null)
   const files = useRef<HTMLInputElement>(null)
-  const [webcam, setWebcam] = useState(false)
-  const { label, look } = CHECK_SPOTS[spot]
+  const [busy, setBusy] = useState(false)
+  const handheld = useHandheld()
+  const { label } = CHECK_SPOTS[spot]
 
-  const add = async (photo: Blob | undefined, from: CheckPhoto["from"]) => {
-    if (!photo) return
-    if (photo.size > MAX_PHOTO_MB * 1_048_576) return void toast.error("This photo is too big", { description: `Use one up to ${MAX_PHOTO_MB} MB.` })
-    // Only photos of today. A computer's camera gives a picture without a file, so that one is always new.
-    const taken = await takenAt(photo)
-    const day = taken?.slice(0, 10) ?? (from === "camera" ? localDay(photo instanceof File ? new Date(photo.lastModified) : undefined) : undefined)
-    if (!day) return void toast.error("This photo does not say when it was taken", { description: "Photos from WhatsApp and screenshots lose their date. Take a new photo here." })
-    if (day !== localDay()) return void toast.error("This photo is not from today", { description: `It was taken on ${formatDate(day)}. Take a new photo.` })
+  const add = async (file: File | undefined, from: CheckPhoto["from"]) => {
+    if (!file) return
+    setBusy(true)
     try {
-      addCheckPhoto(branchId, spot, await readPhoto(photo), from, taken?.slice(11))
-    } catch {
-      toast.error("This file is not a picture", { description: "Use a JPG, PNG or WebP file." })
+      addCheckPhoto(branch.id, spot, from, await makeCheckPhoto(file, from, checkBranch(branch)))
+    } catch (e) {
+      if (!(e instanceof PhotoProblem)) throw e
+      toast.error(e.message, { description: e.hint })
+    } finally {
+      setBusy(false)
     }
   }
   const input = (ref: React.RefObject<HTMLInputElement | null>, from: CheckPhoto["from"]) => (
@@ -92,27 +93,19 @@ function AddPhoto({ spot, branchId, again }: { spot: CheckSpot; branchId: string
     />
   )
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      {input(camera, "camera")}
+    <div className="flex gap-1.5">
       {input(files, "upload")}
-      {/* A phone has its own camera app; a computer shows its camera here. */}
-      <Button size="sm" variant={again ? "outline" : "default"} className="px-1.5! text-xs!" aria-label={`Take a photo: ${label}`} onClick={() => (window.matchMedia("(pointer: coarse)").matches ? camera.current?.click() : setWebcam(true))}>
-        <Camera /> {again ? "Retake" : "Take"}
-      </Button>
-      <Button size="sm" variant="outline" className="px-1.5! text-xs!" aria-label={`Upload a photo: ${label}`} onClick={() => files.current?.click()}>
-        <ImageUp /> Upload
-      </Button>
-      {webcam && (
-        <CameraDialog
-          title={label}
-          description={look}
-          onClose={() => setWebcam(false)}
-          onPhoto={(photo) => {
-            setWebcam(false)
-            void add(photo, "camera")
-          }}
-        />
+      {handheld && (
+        <>
+          {input(camera, "camera")}
+          <Button size="sm" disabled={busy} variant={again ? "outline" : "default"} className="flex-1 px-1.5! text-xs!" aria-label={`Take a photo: ${label}`} onClick={() => camera.current?.click()}>
+            <Camera /> {again ? "Retake" : "Take"}
+          </Button>
+        </>
       )}
+      <Button size="sm" disabled={busy} variant="outline" className="flex-1 px-1.5! text-xs!" aria-label={`Upload a photo: ${label}`} onClick={() => files.current?.click()}>
+        <ImageUp /> {busy ? "Adding…" : again && !handheld ? "Upload again" : "Upload"}
+      </Button>
     </div>
   )
 }
@@ -151,7 +144,7 @@ function MarkButtons({ photo, label, onGood, onBad }: { photo: CheckPhoto; label
 }
 
 /** One photo large, with the ones before and after it. */
-function Viewer({ check, spot, canMark, onSpot, onBad, onClose }: { check: ClinicCheck; spot: CheckSpot; canMark: boolean; onSpot: (spot: CheckSpot) => void; onBad: () => void; onClose: () => void }) {
+function Viewer({ branch, check, spot, canMark, onSpot, onBad, onClose }: { branch: Branch; check: ClinicCheck; spot: CheckSpot; canMark: boolean; onSpot: (spot: CheckSpot) => void; onBad: () => void; onClose: () => void }) {
   const list = SPOT_IDS.filter((id) => check.photos[id])
   const at = list.indexOf(spot)
   const photo = check.photos[spot]!
@@ -173,7 +166,18 @@ function Viewer({ check, spot, canMark, onSpot, onBad, onClose }: { check: Clini
         </div>
         <Picture spot={spot} photo={photo} className="aspect-4/3 min-h-0 w-full rounded-xl bg-muted object-contain" />
         <p className="text-xs text-muted-foreground">
-          {photo.from === "camera" ? "Taken here" : "Uploaded, taken"} at {formatTime(photo.time)} by {staffName(photo.byId)}
+          {photo.from === "camera" ? "Taken with the phone" : "Uploaded, taken"} at {formatTime(photo.time)} by {staffName(photo.byId)}
+          {photo.place ? (
+            <>
+              {" · "}
+              <a className="font-medium text-primary underline-offset-2 hover:underline" href={`https://www.google.com/maps?q=${photo.place.lat},${photo.place.lng}`} target="_blank" rel="noreferrer">
+                {placeText(photo.place)}
+              </a>
+              {branch.place && `, ${distanceText(metresApart(photo.place, branch.place))} from the clinic`}
+            </>
+          ) : (
+            photo.url && " · Location not known"
+          )}
           {photo.note && <span className="mt-1 block font-medium text-foreground">{photo.mark ? "Note" : "Before"}: {photo.note}</span>}
         </p>
         <div className="flex items-center justify-between gap-2">
@@ -190,17 +194,19 @@ function Viewer({ check, spot, canMark, onSpot, onBad, onClose }: { check: Clini
   )
 }
 
-function SpotCard({ spot, at, check, branchId, canAdd, canMark, onOpen, onBad }: { spot: CheckSpot; at: number; check?: ClinicCheck; branchId: string; canAdd: boolean; canMark: boolean; onOpen: () => void; onBad: () => void }) {
+/** Once sent, only a photo that is not good is taken again. */
+const needsPhoto = (spot: CheckSpot, check?: ClinicCheck) => !check?.sent || check.photos[spot]?.mark === "bad"
+
+function SpotCard({ spot, at, check, branch, canAdd, canMark, onOpen, onBad }: { spot: CheckSpot; at: number; check?: ClinicCheck; branch: Branch; canAdd: boolean; canMark: boolean; onOpen: () => void; onBad: () => void }) {
   const { label, look } = CHECK_SPOTS[spot]
   const photo = check?.photos[spot]
-  // Once sent, only a photo that is not good is taken again.
-  const add = canAdd && (!check?.sent || photo?.mark === "bad")
+  const add = canAdd && needsPhoto(spot, check)
   return (
     <li className={cn("flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs", photo?.mark === "bad" && "border-rose-500/60")}>
       <div className="relative aspect-4/3 bg-muted">
         {photo ? (
           <button type="button" aria-label={`Open the photo of ${label}`} onClick={onOpen} className="size-full outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset">
-            <Picture spot={spot} photo={photo} className="size-full object-cover" />
+            <Picture spot={spot} photo={photo} className="size-full object-cover object-left-bottom" />
           </button>
         ) : (
           <span className="grid size-full place-content-center justify-items-center gap-1 text-muted-foreground">
@@ -209,7 +215,7 @@ function SpotCard({ spot, at, check, branchId, canAdd, canMark, onOpen, onBad }:
           </span>
         )}
         {photo && (
-          <Tip label={photo.from === "camera" ? "Taken with the camera on this page" : "Uploaded, taken today at this time"}>
+          <Tip label={photo.from === "camera" ? "Taken with the phone camera" : "Uploaded, taken today at this time"}>
             <span className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
               {photo.from === "camera" ? <Camera className="size-3" aria-label="Taken" /> : <ImageUp className="size-3" aria-label="Uploaded" />}
               {formatTime(photo.time)}
@@ -231,7 +237,7 @@ function SpotCard({ spot, at, check, branchId, canAdd, canMark, onOpen, onBad }:
           <p className="text-xs text-muted-foreground">{look}</p>
           {photo?.note && <p className={cn("mt-1 text-xs font-medium", photo.mark === "bad" ? "text-rose-700 dark:text-rose-400" : "text-muted-foreground")}>{photo.mark === "bad" ? photo.note : `Before: ${photo.note}`}</p>}
         </div>
-        {add && <AddPhoto spot={spot} branchId={branchId} again={!!photo} />}
+        {add && <AddPhoto spot={spot} branch={branch} again={!!photo} />}
         {canMark && photo && <MarkButtons photo={photo} label={label} onGood={() => check && markPhoto(check, spot, "good")} onBad={onBad} />}
       </div>
     </li>
@@ -242,11 +248,15 @@ function SpotCard({ spot, at, check, branchId, canAdd, canMark, onOpen, onBad }:
 function BranchCheck({ branch, date, check, canSend, canCheck, onBack }: { branch: Branch; date: string; check?: ClinicCheck; canSend: boolean; canCheck: boolean; onBack?: () => void }) {
   const [open, setOpen] = useState<CheckSpot | null>(null)
   const [bad, setBad] = useState<CheckSpot | null>(null)
+  const [scan, setScan] = useState(false)
   const status = checkStatus(check)
   const have = photosOf(check)
   const left = SPOT_IDS.length - have
   const canAdd = canSend && date === TODAY
   const canMark = canCheck && !!check?.sent
+  // Photos that are still missing, or have to be taken again. With all ten there, all can be taken anew.
+  const missing = SPOT_IDS.filter((id) => needsPhoto(id, check) && (!check?.photos[id] || check.sent))
+  const asked = missing.length ? missing : SPOT_IDS.filter((id) => needsPhoto(id, check))
   const toMark = SPOT_IDS.filter((id) => check?.photos[id] && !check.photos[id]!.mark).length
 
   return (
@@ -266,8 +276,14 @@ function BranchCheck({ branch, date, check, canSend, canCheck, onBack }: { branc
             {check?.checkedById && ` · Checked by ${staffName(check.checkedById)}`}
           </p>
         </div>
+        {canAdd && asked.length > 0 && (
+          <Button variant={left ? "default" : "outline"} onClick={() => setScan(true)}>
+            <QrCode /> Take with phone
+          </Button>
+        )}
         {canAdd && !check?.sent && (
           <Button
+            variant={left ? "outline" : "default"}
             disabled={left > 0}
             onClick={() => {
               sendCheck(branch.id)
@@ -289,7 +305,7 @@ function BranchCheck({ branch, date, check, canSend, canCheck, onBack }: { branc
             <span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${(have / SPOT_IDS.length) * 100}%` }} />
           </div>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-hidden /> Only photos taken today. No patient and no patient file may be in a photo.
+            <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-hidden /> Only photos taken today{branch.place ? ", and at the clinic" : ""}. No patient and no patient file may be in a photo.
           </p>
         </>
       )}
@@ -300,10 +316,24 @@ function BranchCheck({ branch, date, check, canSend, canCheck, onBack }: { branc
       )}
       <ol className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {SPOT_IDS.map((id, i) => (
-          <SpotCard key={id} spot={id} at={i + 1} check={check} branchId={branch.id} canAdd={canAdd} canMark={canMark} onOpen={() => setOpen(id)} onBad={() => setBad(id)} />
+          <SpotCard key={id} spot={id} at={i + 1} check={check} branch={branch} canAdd={canAdd} canMark={canMark} onOpen={() => setOpen(id)} onBad={() => setBad(id)} />
         ))}
       </ol>
-      {check && open && !bad && check.photos[open] && <Viewer check={check} spot={open} canMark={canMark} onSpot={setOpen} onBad={() => setBad(open)} onClose={() => setOpen(null)} />}
+      {scan && (
+        <PhoneCodeDialog
+          branch={checkBranch(branch)}
+          spots={asked}
+          onClose={() => setScan(false)}
+          onPhotos={(photos) => {
+            for (const id of asked) if (photos[id]) addCheckPhoto(branch.id, id, "camera", photos[id])
+            // Submitted on the phone, so there is nothing left to press here.
+            if (!check?.sent) sendCheck(branch.id)
+            setScan(false)
+            toast.success("Photos received", { description: "The people in charge can check them now." })
+          }}
+        />
+      )}
+      {check && open && !bad && check.photos[open] && <Viewer branch={branch} check={check} spot={open} canMark={canMark} onSpot={setOpen} onBad={() => setBad(open)} onClose={() => setOpen(null)} />}
       {check && bad && (
         <BadDialog
           spot={bad}

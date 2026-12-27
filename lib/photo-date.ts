@@ -39,3 +39,4 @@ export async function takenAt(file: Blob): Promise<string | undefined> {
 const pad = (n: number) => String(n).padStart(2, "0")
 /** The day on this device. The sample data has its own fixed "today", but a photo is real. */
 export const localDay = (at = new Date()) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+export const localTime = (at = new Date()) => `${pad(at.getHours())}:${pad(at.getMinutes())}`

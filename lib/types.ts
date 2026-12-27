@@ -1,3 +1,4 @@
+import type { Place } from "@/lib/place"
 // Domain model for the PMS proof of concept.
 // Every portal reads from the same centralized data layer in `lib/data`.
 
@@ -67,6 +68,8 @@ export interface Branch {
   email?: string
   gstin?: string
   whatsappNumber?: string
+  /** Photos of the clinic check must be taken near it. Not set: they can come from anywhere. */
+  place?: Place
   /** Treatment prices that differ here, by procedure id. */
   prices?: Record<string, number>
   /** Procedure ids this branch does not do. */

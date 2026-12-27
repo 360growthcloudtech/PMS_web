@@ -2,15 +2,18 @@
 
 import { useState } from "react"
 import { Checkbox, MultiSelect, Select, TextInput } from "@mantine/core"
-import { Building, CircleAlert, DoorOpen, Plus, Power, Sparkles, Users } from "lucide-react"
+import { Building, CircleAlert, DoorOpen, MapPin, Plus, Power, Sparkles, Users } from "lucide-react"
 import { toast } from "sonner"
 import { useAppointments } from "@/components/appointment-store"
 import { useBranch } from "@/components/branch-context"
 import { FormDialog, inDialog } from "@/components/form-dialog"
 import { Button } from "@/components/ui/button"
 import { saveStaff, useClinicSetup } from "@/components/use-clinic-setup"
+import { findPlace } from "@/lib/check-photo"
+import { MAX_AWAY } from "@/lib/clinic-check"
 import { branchName, ORGANISATION, TODAY, ZONES } from "@/lib/data"
 import { formatINR, ROLE_LABELS } from "@/lib/format"
+import { placeText, readPlace } from "@/lib/place"
 import { DEFAULT_SHIFT, weekOf } from "@/lib/schedule"
 import type { Appointment, Branch, Room, RoomType, Zone } from "@/lib/types"
 
@@ -53,7 +56,9 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
     inCharge: branch?.inCharge ?? "",
     gstin: branch?.gstin ?? "",
     whatsappNumber: branch?.whatsappNumber ?? "",
+    place: branch?.place ? placeText(branch.place) : "",
   })
+  const [finding, setFinding] = useState(false)
   const [copyFrom, setCopyFrom] = useState<string | null>(null)
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
   const text = (key: Exclude<keyof typeof form, "zone">) => ({ value: form[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [key]: ["code", "gstin"].includes(key) ? e.currentTarget.value.toUpperCase() : e.currentTarget.value }) })
@@ -81,7 +86,18 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
                     ? "Check the email address"
                     : form.gstin && !GSTIN.test(form.gstin)
                       ? "Check the GSTIN. It has 15 letters and numbers."
-                      : ""
+                      : form.place.trim() && !readPlace(form.place)
+                        ? "Check the map location. It looks like 28.56720, 77.21930."
+                        : ""
+
+  const setToHere = async () => {
+    setFinding(true)
+    const here = await findPlace()
+    setFinding(false)
+    // A computer without GPS often knows only the area.
+    if (here && here.within <= MAX_AWAY / 2) setForm((now) => ({ ...now, place: placeText(here) }))
+    else toast.error(here ? "This device knows its location only roughly" : "The location is not known", { description: "Open this on a phone at the clinic, or copy the location from Google Maps." })
+  }
 
   const save = () => {
     const details = {
@@ -95,6 +111,7 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
       email: form.email.trim() || undefined,
       gstin: form.gstin || undefined,
       whatsappNumber: form.whatsappNumber.trim() || undefined,
+      place: readPlace(form.place),
     }
     if (branch) {
       updateBranch(branch.id, details)
@@ -122,6 +139,12 @@ export function BranchDialog({ branch, zone, onClose, onAdded }: { branch?: Bran
         <TextInput className="sm:col-span-3" label="Email" type="email" placeholder="hyd@clinic.in" maxLength={80} {...text("email")} />
         <TextInput className="sm:col-span-3" label="WhatsApp number" type="tel" placeholder={ORGANISATION.supportPhone} description="Empty: the company number is used" maxLength={20} {...text("whatsappNumber")} />
         <TextInput className="sm:col-span-3" label="GSTIN" placeholder={ORGANISATION.gstin} description="Empty: the company GSTIN is used" maxLength={15} {...text("gstin")} />
+        <div className="flex items-end gap-2 sm:col-span-6">
+          <TextInput className="flex-1" label="Map location" placeholder="28.56720, 77.21930" description={`Copy it from Google Maps. Photos of the clinic check must then be taken within ${MAX_AWAY} m of it.`} maxLength={40} {...text("place")} />
+          <Button type="button" variant="outline" disabled={finding} onClick={() => void setToHere()}>
+            <MapPin /> {finding ? "Finding…" : "I am there now"}
+          </Button>
+        </div>
         {!branch && <Select className="sm:col-span-6" label="Copy rooms, timings and prices from" description="Saves time. You can change everything later." placeholder="Do not copy, start empty" clearable data={others.map((b) => ({ value: b.id, label: `${b.name}, ${b.city}` }))} value={copyFrom} onChange={setCopyFrom} comboboxProps={inDialog} />}
       </div>
     </FormDialog>

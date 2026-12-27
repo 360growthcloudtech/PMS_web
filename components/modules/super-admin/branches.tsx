@@ -18,6 +18,7 @@ import { useClinicSetup } from "@/components/use-clinic-setup"
 import { BigButton, OneScreen, Pane, SaveBar, Segments, StatStrip, TONES, useDrafts, type Stat } from "@/components/workbench"
 import { addDays, ORGANISATION, sumInvoices, TODAY, ZONES } from "@/lib/data"
 import { formatINRCompact } from "@/lib/format"
+import { placeText } from "@/lib/place"
 import { hoursLines, hoursProblem, shiftText } from "@/lib/schedule"
 import type { Branch, Zone } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -73,6 +74,7 @@ function Overview({ b, onTab }: { b: Branch; onTab: (tab: Tab) => void }) {
   const details = [
     ["Address", b.address],
     ["City", [b.city, b.zone && `${b.zone} zone`].filter(Boolean).join(" · ")],
+    ["Map location", b.place ? placeText(b.place) : "Not added: clinic photos can come from anywhere"],
     ["In charge", b.inCharge || "Not chosen yet"],
     ["Phone", b.phone || "Not added"],
     ["Email", b.email ?? "Not added"],

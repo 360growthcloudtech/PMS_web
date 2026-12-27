@@ -1,6 +1,8 @@
 // The daily photos of a branch. They show the people in charge that the staff are in uniform, the clinic is
 // clean and the front desk is in order.
 
+import { metresApart, type Place } from "@/lib/place"
+
 export const CHECK_SPOTS = {
   entrance: { label: "Entrance", look: "Signboard lit, door and glass clean" },
   desk: { label: "Front desk", look: "Counter clear, files and cables put away" },
@@ -16,6 +18,30 @@ export const CHECK_SPOTS = {
 export type CheckSpot = keyof typeof CHECK_SPOTS
 export const SPOT_IDS = Object.keys(CHECK_SPOTS) as CheckSpot[]
 
+/** Where a photo was taken. `within` is how exact it is, in metres. */
+export interface CheckPlace extends Place {
+  within: number
+}
+
+/** A photo may be taken this far from the point saved for the branch. Inside a building a phone is not exact. */
+export const MAX_AWAY = 200
+/** How much of the phone's own doubt counts for it. A phone that knows only the area does not pass. */
+const MAX_DOUBT = 100
+export const isAtBranch = (photo: CheckPlace, branch: Place) => metresApart(photo, branch) - Math.min(photo.within, MAX_DOUBT) <= MAX_AWAY
+
+/** The branch of a photo: its name, and its point on the map when one is saved. */
+export interface CheckBranch {
+  name: string
+  place?: Place
+}
+
+/** One photo as it comes from the phone. */
+export interface PhonePhoto {
+  url: string
+  time: string
+  place?: CheckPlace
+}
+
 export interface CheckPhoto {
   /** Missing for the sample days: a drawing is shown instead. */
   url?: string
@@ -23,6 +49,8 @@ export interface CheckPhoto {
   from: "camera" | "upload"
   /** When it was taken. */
   time: string
+  /** Only for photos of the camera, when the person allowed it. */
+  place?: CheckPlace
   byId: string
   mark?: "good" | "bad"
   /** Why it is not good. Stays with the new photo until that one is checked. */

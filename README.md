@@ -18,11 +18,21 @@ Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityd
 
 ## Clinic check
 
-`/super-admin/clinic-check`: every branch sends 10 photos a day of fixed places, taken with the camera or uploaded. They can be
-sent only when all 10 are there. Every photo must be from today: `lib/photo-date.ts` reads the date the camera wrote into the
-file, and a photo without a date (from WhatsApp, a screenshot) is refused. The backend must check it again. The super admin, an admin, or a user with "Edit" on this area marks each one good or not good
-with a note; the branch takes only that photo again. The places are in `lib/clinic-check.ts`. The photos live in memory for the
-session only, until there is a file server.
+`/super-admin/clinic-check`: every branch sends 10 photos a day of fixed places (`lib/clinic-check.ts`), and only all 10 together.
+The super admin, an admin, or a user with "Edit" on this area marks each one good or not good with a note; the branch takes
+only that photo again.
+
+- **With the phone:** "Take with phone" shows a code. The phone opens `/phone/clinic-check`, takes the photos with its camera and
+  submits them; they then appear on the computer. A code works for one phone, 10 minutes to scan and 60 to submit.
+- **Written on every photo:** date, time, location and branch.
+- **Only today:** the date the camera wrote into the file is read. An older photo, or one without a date (WhatsApp, screenshots), is refused.
+- **Only at the clinic:** when "Map location" is set for the branch, a phone photo must be taken within `MAX_AWAY` metres of it.
+  An uploaded photo has no location; it is marked as uploaded.
+- **Location needs https.** Over plain http in the same Wi-Fi the phone can take photos, but gives no location.
+
+The photos pass from the phone to the computer through the memory of the Next.js server (`lib/server/phone-checks.ts`), so this
+works with one server, not on serverless hosting with many. The portal keeps them for the session only. The backend takes over
+both, and must check date and location again.
 
 ## User management
 

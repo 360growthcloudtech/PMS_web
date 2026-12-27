@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react"
 import { addDays, branches, NOW_TIME, OWNER, staff, TODAY } from "@/lib/data"
-import { SPOT_IDS, type CheckPhoto, type CheckSpot, type ClinicCheck } from "@/lib/clinic-check"
+import { SPOT_IDS, type CheckPhoto, type CheckSpot, type ClinicCheck, type PhonePhoto } from "@/lib/clinic-check"
 import { signedInId } from "@/lib/session"
 
 // The daily photos of every branch. In memory only, like bookings; a real build would keep them on the file server.
@@ -50,9 +50,9 @@ function change(branchId: string, date: string, edit: (check: ClinicCheck) => Cl
   update(at < 0 ? [...state, edit({ branchId, date, photos: {} })] : state.map((c, i) => (i === at ? edit(c) : c)))
 }
 
-export function addCheckPhoto(branchId: string, spot: CheckSpot, url: string, from: CheckPhoto["from"], time = NOW_TIME) {
+export function addCheckPhoto(branchId: string, spot: CheckSpot, from: CheckPhoto["from"], photo: PhonePhoto) {
   // A photo in place of one that was not good is checked again.
-  change(branchId, TODAY, (c) => ({ ...c, photos: { ...c.photos, [spot]: { url, from, time, byId: signedInId(), note: c.photos[spot]?.note } } }))
+  change(branchId, TODAY, (c) => ({ ...c, photos: { ...c.photos, [spot]: { ...photo, from, byId: signedInId(), note: c.photos[spot]?.note } } }))
 }
 
 /** Only with all photos. */
