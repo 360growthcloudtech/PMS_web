@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Save, ShieldCheck, Star, Stethoscope } from "lucide-react"
 import { toast } from "sonner"
+import { ChangePassword, ChangePin } from "@/components/auth/change-login"
 import { useCurrentUser } from "@/components/current-user"
 import { HoursEditor } from "@/components/hours-editor"
 import { PageHeader } from "@/components/page-header"
@@ -198,7 +199,7 @@ export function ProfilePage() {
               <Card>
                 <CardHeader>
                   <CardTitle>Procedures offered &amp; fees</CardTitle>
-                  <CardDescription>Tick what you do. Prices are set in the pricing catalog.</CardDescription>
+                  <CardDescription>Tick what you do. Prices are set under Treatments.</CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-2 sm:grid-cols-2">
                   {procedures
@@ -226,6 +227,10 @@ export function ProfilePage() {
               <CardDescription>{isDoctor ? "Control 2FA login verification and what you are told about" : "Control 2FA login verification and daily management digests"}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <ChangePassword />
+                <ChangePin />
+              </div>
               <SwitchRow label="Two-factor authentication (2FA)" hint="Require OTP verification when signing in from a new device" checked={twoFa} onChange={setTwoFa} />
               {isDoctor ? (
                 (Object.keys(STAFF_ALERTS) as (keyof StaffAccess["alerts"])[]).map((k) => (

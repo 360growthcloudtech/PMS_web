@@ -1,3 +1,7 @@
+import { ApiError } from "@/lib/api/client"
+import type { PhotoFolder } from "@/lib/server/photo-store"
+
+
 /** A photo made small enough to keep: 1200 px on its longer side. `stamp` is written on a bar at the bottom. */
 export async function readPhoto(file: Blob, stamp: string[] = []) {
   const url = URL.createObjectURL(file)
@@ -30,4 +34,16 @@ function drawStamp(pen: CanvasRenderingContext2D, lines: string[]) {
     pen.font = `${i ? 500 : 700} ${size}px system-ui, sans-serif`
     pen.fillText(line, gap * 1.5, height - bar + gap + i * size * 1.35, width - gap * 3)
   })
+}
+
+/** Where a photo that the backend knows by its name is shown from. */
+export const photoUrl = (name: string) => `/api/photos/${name}`
+
+/** Puts a photo from `readPhoto` into a folder of the storage, as WebP, and gives its name. */
+export async function uploadPhoto(folder: PhotoFolder, dataUrl: string) {
+  const photo = await (await fetch(dataUrl)).blob()
+  const answer = await fetch(`/api/photos?folder=${folder}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: photo }).catch(() => null)
+  const { name, title } = ((await answer?.json().catch(() => null)) ?? {}) as { name?: string; title?: string }
+  if (!name) throw new ApiError({ status: answer?.status, title: title ?? "The photo could not be uploaded. Try again" })
+  return name
 }

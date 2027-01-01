@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated from the Swagger of the backend.
+    "lib/api/clinic/**",
   ]),
 ]);
 

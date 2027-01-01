@@ -126,6 +126,7 @@ export const rooms: Room[] = branches.flatMap((b, bi) =>
 
 type StaffSeed = Omit<Staff, "id" | "email" | "branchId" | "joinedOn" | "status" | "rating" | "hours"> & {
   branch: number
+  email?: string
   timings?: string
   workingDays?: string
 }
@@ -163,13 +164,13 @@ const staffSeeds: StaffSeed[] = [
   { name: "Karthik Rao", role: "user", branch: 2, phone: "+91 98450 33008", experience: 11 },
   { name: "Ritika Jain", role: "receptionist", branch: 2, phone: "+91 98450 33009", experience: 2 },
   // Group level
-  { name: "Vikram Malhotra", role: "super_admin", branch: 0, phone: "+91 98200 10000", experience: 18 },
+  { name: "Vikram Malhotra", email: "superadmin@gmail.com", role: "super_admin", branch: 0, phone: "+91 98200 10000", experience: 18 },
   { name: "Nisha Agarwal", role: "admin", branch: 0, phone: "+91 98200 10001", experience: 9 },
   { name: "Sneha Kulkarni", role: "user", branch: 3, phone: "+91 98220 44001", experience: 6 },
 ]
 
 export const staff: Staff[] = staffSeeds.map((s, i) => {
-  const { branch, timings = "10:00 – 19:00", workingDays = "Mon – Sat", ...rest } = s
+  const { branch, email, timings = "10:00 – 19:00", workingDays = "Mon – Sat", ...rest } = s
   const [start, end] = timings.split(" – ")
   const [from, to] = workingDays.split(" – ").map((d) => DAYS.indexOf(d))
   const handle = s.name.replace(/^Dr\.\s*/, "").toLowerCase().replace(/\s+/g, ".")
@@ -179,7 +180,7 @@ export const staff: Staff[] = staffSeeds.map((s, i) => {
     branchId: branches[branch].id,
     // Every other doctor also takes video visits, and some are online only on Saturdays.
     hours: weekOf({ start, end, ...(s.role === "doctor" && i % 2 === 0 && { mode: "both" as const }) }, from, to).map((h, day) => (h && s.role === "doctor" && i % 5 === 1 && day === 5 ? { ...h, mode: "video" as const } : h)),
-    email: `${handle}@skinfinityderma.in`,
+    email: email ?? `${handle}@skinfinityderma.in`,
     joinedOn: `20${String(18 + (i % 7)).padStart(2, "0")}-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 27) + 1).padStart(2, "0")}`,
     status: i === 14 ? "On Leave" : "Active",
     rating: Math.round((4.2 + ((i * 37) % 8) / 10) * 10) / 10,

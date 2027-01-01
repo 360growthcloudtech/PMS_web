@@ -5,7 +5,6 @@ import { Select, TextInput } from "@mantine/core"
 import { DateInput } from "@mantine/dates"
 import { Camera, FileSignature, FileText, FileUp, KeyRound, Printer, ShieldCheck, X } from "lucide-react"
 import { toast } from "sonner"
-import { BrandLogo } from "@/components/brand-logo"
 import { PrintSheet } from "@/components/print-sheet"
 import { RichTextView } from "@/components/rich-text-view"
 import { Button } from "@/components/ui/button"
@@ -13,11 +12,14 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { saveConsent } from "@/components/use-clinic-records"
-import { useClinicSettings } from "@/components/use-clinic-settings"
 import { Segments } from "@/components/workbench"
-import { FORM_LANGUAGES, FORM_TEXT, fillWording, formFor, inLanguage, needsConsent, type FormLanguage, type Letterhead } from "@/lib/consent-form"
-import { getBranch, getProcedure, NOW_TIME, ORGANISATION, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
+import type { Branch, ConsentSetup, ConsentTexts } from "@/lib/api/clinic"
+import { useShared } from "@/lib/api/list"
+import { branchList, consentSetup } from "@/lib/clinic-data"
+import { areTextsReady, BLANK, clinicValues, FORM_LANGUAGES, fillWording, formFor, inLanguage, textsIn, type FormLanguage } from "@/lib/consent-form"
+import { getBranch, getProcedure, NOW_TIME, procedureName, procedures, staff, staffName, TODAY } from "@/lib/data"
 import { formatDate, formatTime } from "@/lib/format"
+import { photoUrl } from "@/lib/photo"
 import { fillText } from "@/lib/placeholders"
 import { DEMO_OTP } from "@/lib/otp"
 import type { Appointment, Consent, ConsentWording, Patient } from "@/lib/types"
@@ -27,13 +29,12 @@ type Details = NonNullable<Consent["details"]>
 type Page = Details["pages"][number]
 export type ConsentMethod = "digital" | "paper"
 
-const RELATIONS = ["Parent", "Guardian", "Spouse", "Son or daughter", "Other"]
 const MAX_FILE_MB = 10
 
 const inDialog = { withinPortal: false, shadow: "md" as const }
 
 /** The wording itself, the same on screen and on paper. */
-function FormWording({ form, language }: { form: ConsentWording; language: FormLanguage }) {
+function FormWording({ form, texts, language }: { form: ConsentWording; texts: ConsentTexts; language: FormLanguage }) {
   return (
     <div lang={language} className="space-y-3">
       {inLanguage(form, language).sections.map((s) => (
@@ -42,31 +43,41 @@ function FormWording({ form, language }: { form: ConsentWording; language: FormL
           <RichTextView html={s.body} />
         </section>
       ))}
-      <p>{FORM_TEXT[language].data}</p>
+      <p>{textsIn(texts, language).data}</p>
     </div>
   )
 }
 
-const formValues = (patient: Patient, procedureId: string, doctorId?: string) => ({ treatment: procedureName(procedureId), patient: patient.name, doctor: doctorId && staffName(doctorId), clinic: `${ORGANISATION.name}, ${getBranch(patient.branchId)?.name}` })
-const LOGO = { small: "h-[10mm]", medium: "h-[14mm]", large: "h-[20mm]" }
+/** What is filled in on a form. Patients still come from the sample data. */
+const namesOf = (patient: Patient, procedureId: string, doctorId?: string): PaperNames => ({ treatment: procedureName(procedureId), patient: patient.name, uhid: patient.uhid, doctor: doctorId && staffName(doctorId) })
+const valuesOf = ({ treatment, patient, doctor }: PaperNames, setup: ConsentSetup, branch?: Branch) => ({ treatment, patient, doctor, clinic: clinicValues(setup.clinic, branch).clinic })
+/** The branch of the patient, by its name while patients are sample data. */
+const branchOf = (patient: Patient, branches: Branch[]) => branches.find((b) => b.name === getBranch(patient.branchId)?.name) ?? branches[0]
+const LOGO = { Small: "h-[10mm]", Medium: "h-[14mm]", Large: "h-[20mm]" }
 
+/** Without a name there is a line to write on. */
+interface PaperNames {
+  treatment?: string
+  patient?: string
+  uhid?: string
+  doctor?: string
+}
 interface PaperProps {
   form: ConsentWording
-  letterhead: Letterhead
-  patient: Patient
-  procedureId: string
+  setup: ConsentSetup
+  branch?: Branch
+  names: PaperNames
   language: FormLanguage
-  doctorId?: string
   consent?: Consent
 }
 
 /** One A4 page. Blank for signing by hand, or filled in when `consent` was given by OTP. */
-export function ConsentPaper({ form: template, letterhead, patient, procedureId, language, doctorId, consent }: PaperProps) {
-  const t = FORM_TEXT[language]
+export function ConsentPaper({ form: template, setup, branch, names, language, consent }: PaperProps) {
+  const { letterhead } = setup
+  const t = textsIn(setup.texts, language)
   const d = consent?.details
-  const branch = getBranch(patient.branchId)
-  const form = fillWording(template, formValues(patient, procedureId, doctorId))
-  const address = fillText(letterhead.address, { clinic: `${ORGANISATION.name}, ${branch?.name}`, address: branch?.address, phone: branch?.phone, website: ORGANISATION.website, gstin: branch?.gstin ?? ORGANISATION.gstin }, "")
+  const form = fillWording(template, valuesOf(names, setup, branch))
+  const address = fillText(letterhead.address, clinicValues(setup.clinic, branch), "")
   const tick = (label: string, value?: boolean) => (
     <p className="flex justify-between gap-[4mm]">
       <span>{label}</span>
@@ -84,27 +95,24 @@ export function ConsentPaper({ form: template, letterhead, patient, procedureId,
   return (
       <div lang={language} className="space-y-[3mm] text-[10pt] leading-[1.35]">
         <header className="flex items-center justify-between gap-[6mm] border-b border-black/40 pb-[3mm]">
-          {letterhead.logo === "custom" && letterhead.picture ? (
-            // eslint-disable-next-line @next/next/no-img-element -- an uploaded picture, nothing to optimise
-            <img src={letterhead.picture} alt="Clinic logo" className={cn("max-w-[70mm] object-contain object-left", LOGO[letterhead.logoSize])} />
-          ) : (
-            <span>{(letterhead.logo === "full" || letterhead.logo === "symbol") && <BrandLogo variant={letterhead.logo === "full" ? "full" : "mark"} priority className={LOGO[letterhead.logoSize]} />}</span>
-          )}
+          {/* eslint-disable-next-line @next/next/no-img-element -- may be a logo just chosen */}
+          {setup.clinic.logo ? <img src={photoUrl(setup.clinic.logo)} alt={setup.clinic.name} className={cn("max-w-[70mm] object-contain object-left", LOGO[letterhead.logoSize ?? "Medium"])} /> : <span />}
           <p className="max-w-[90mm] text-right text-[8.5pt] break-words whitespace-pre-line">{address.trim()}</p>
         </header>
         <h1 className="text-[15pt] font-semibold">
           {inLanguage(form, language).title}
         </h1>
         <p>
-          {t.patient}: <b>{patient.name}</b> ({patient.uhid})
-          {doctorId && (
+          {t.patient}: <b>{names.patient ?? BLANK}</b>
+          {names.uhid && ` (${names.uhid})`}
+          {names.doctor && (
             <>
               {" "}
-              · {t.doctor}: <b>{staffName(doctorId)}</b>
+              · {t.doctor}: <b>{names.doctor}</b>
             </>
           )}
         </p>
-        <FormWording form={form} language={language} />
+        <FormWording form={form} texts={setup.texts} language={language} />
         <div className="space-y-[1mm] border-y border-black/40 py-[2mm]">
           {tick(t.photosRecord, d?.photosRecord)}
           {tick(t.photosShare, d?.photosShare)}
@@ -112,7 +120,6 @@ export function ConsentPaper({ form: template, letterhead, patient, procedureId,
         </div>
         <p className="font-semibold">
           {t.agree}
-          {language === "hi" ? "।" : "."}
           {d?.otpPhone && ` ${t.otp}: ${d.otpPhone}`}
         </p>
         <div className="grid break-inside-avoid grid-cols-3 gap-x-[8mm] gap-y-[1mm]">
@@ -213,7 +220,7 @@ interface Props {
   method?: ConsentMethod
 }
 
-function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method: startMethod = "digital", onDone }: Props & { onDone: () => void }) {
+function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method: startMethod = "digital", setup, branch, onDone }: Props & { setup: ConsentSetup; branch?: Branch; onDone: () => void }) {
   const signedFor = (id: string) => consents.some((c) => c.procedureId === id && c.status === "Signed")
   const [procedureId, setProcedureId] = useState(() => fixedId ?? upcoming.find((a) => a.type === "Procedure" && !signedFor(a.procedureId))?.procedureId ?? "")
   const [method, setMethod] = useState(startMethod)
@@ -239,12 +246,14 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
     setOtpOk(false)
   }
 
-  const { consentForms, consentUse, letterhead } = useClinicSettings()
   const procedure = getProcedure(procedureId)
   const visit = upcoming.find((a) => a.procedureId === procedureId)
+  const names = namesOf(patient, procedureId, visit?.doctorId)
+  const template = procedure && formFor(procedure.name, setup)
   // Names are filled in now, so the saved copy reads exactly as it was signed.
-  const form = fillWording(formFor(procedureId, consentForms, consentUse), formValues(patient, procedureId, visit?.doctorId))
-  const t = FORM_TEXT[language]
+  const form = template && fillWording({ title: template.title, sections: template.sections }, valuesOf(names, setup, branch))
+  const t = textsIn(setup.texts, language)
+  const english = textsIn(setup.texts, "en")
   const digital = method === "digital"
 
   const takeFiles = (list: FileList | null) => {
@@ -267,21 +276,17 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
     />
   )
 
-  const missing = !procedure
-    ? "Choose a procedure"
-    : !digital && !pages.length
-      ? "Add a photo of the signed form"
-      : !digital && !signedOn
-        ? "Enter the date it was signed"
-        : digital && !agreed
-          ? "The patient has to agree to the form"
-          : signer === "other" && !(otherName.trim() && relation)
-            ? "Enter the other person's name and relation"
-            : digital && !otpOk
-              ? "The OTP is not verified yet"
-              : !witness
-                ? "Choose a witness"
-                : ""
+  const missing = [
+    [!procedure, "Choose a procedure"],
+    [!form, "The clinic has no consent form for this. Add one under Utility, Consents"],
+    [!areTextsReady(setup.texts), "First write the fixed lines under Utility, Consents"],
+    [!digital && !pages.length, "Add a photo of the signed form"],
+    [!digital && !signedOn, "Enter the date it was signed"],
+    [digital && !agreed, "The patient has to agree to the form"],
+    [signer === "other" && !(otherName.trim() && relation), "Enter the other person's name and relation"],
+    [digital && !otpOk, "The OTP is not verified yet"],
+    [!witness, "Choose a witness"],
+  ].find(([wrong]) => wrong)?.[1] as string | undefined
 
   const save = () => {
     const waiting = consents.find((c) => c.procedureId === procedureId && c.status === "Pending")
@@ -353,7 +358,7 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
                 placeholder="Choose a procedure"
                 searchable
                 allowDeselect={false}
-                data={procedures.filter(needsConsent).map((p) => ({ value: p.id, label: p.name }))}
+                data={procedures.filter((p) => p.active && p.roomType !== "Consultation").map((p) => ({ value: p.id, label: p.name }))}
                 value={procedureId || null}
                 onChange={(v) => v && changeForm(() => setProcedureId(v))}
                 comboboxProps={inDialog}
@@ -363,19 +368,19 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
           </div>
 
           {digital ? (
-            procedure ? (
+            form ? (
               <div className="rounded-lg border bg-card p-4 text-[13px] leading-relaxed">
-                <FormWording form={form} language={language} />
+                <FormWording form={form} texts={setup.texts} language={language} />
               </div>
             ) : (
-              <p className="rounded-lg border border-dashed p-8 text-center text-[13px] text-muted-foreground">The form appears here once a procedure is chosen.</p>
+              <p className="rounded-lg border border-dashed p-8 text-center text-[13px] text-muted-foreground">{procedure ? "No consent form for this treatment yet." : "The form appears here once a procedure is chosen."}</p>
             )
           ) : (
             <ol className="space-y-4">
               <li className="space-y-2">
                 <h3 className="text-sm font-semibold">1. Print the form and get it signed</h3>
                 <p className="text-[13px] text-muted-foreground">The patient&apos;s name and the procedure are already filled in. Skip this if you have a signed form.</p>
-                <Button variant="outline" size="sm" disabled={!procedure} onClick={() => window.print()}>
+                <Button variant="outline" size="sm" disabled={!form} onClick={() => window.print()}>
                   <Printer /> Print blank form
                 </Button>
               </li>
@@ -419,8 +424,8 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
           {digital ? check(t.agree, agreed, setAgreed) : <p className="text-sm font-semibold">Copy these from the signed form</p>}
           <fieldset className="space-y-2">
             <legend className="mb-1.5 text-xs text-muted-foreground">{digital ? t.optional : "Photo permission, as marked on the form"}</legend>
-            {check(digital ? t.photosRecord : FORM_TEXT.en.photosRecord, photosRecord, setPhotosRecord)}
-            {check(digital ? t.photosShare : FORM_TEXT.en.photosShare, photosShare, setPhotosShare)}
+            {check(digital ? t.photosRecord : english.photosRecord, photosRecord, setPhotosRecord)}
+            {check(digital ? t.photosShare : english.photosShare, photosShare, setPhotosShare)}
           </fieldset>
           {!digital && <DateInput size="sm" label="Signed on" valueFormat="DD MMM YYYY" maxDate={TODAY} value={signedOn} onChange={setSignedOn} popoverProps={{ withinPortal: false }} />}
           <div className="space-y-2">
@@ -441,7 +446,7 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
             {signer === "other" && (
               <div className="grid grid-cols-2 gap-2">
                 <TextInput size="sm" label="Name" value={otherName} onChange={(e) => setOtherName(e.currentTarget.value)} />
-                <Select size="sm" label="Relation" placeholder="Choose" allowDeselect={false} data={RELATIONS} value={relation} onChange={setRelation} comboboxProps={inDialog} />
+                <Select size="sm" label="Relation" placeholder="Choose" allowDeselect={false} data={setup.texts.relations} value={relation} onChange={setRelation} comboboxProps={inDialog} />
               </div>
             )}
           </div>
@@ -470,8 +475,26 @@ function ConsentBody({ patient, consents, upcoming, procedureId: fixedId, method
           Save consent
         </Button>
       </footer>
-      {!digital && procedure && <PrintSheet><ConsentPaper form={form} letterhead={letterhead} patient={patient} procedureId={procedureId} language={language} doctorId={visit?.doctorId} /></PrintSheet>}
+      {!digital && form && <PrintSheet><ConsentPaper form={form} setup={setup} branch={branch} names={names} language={language} /></PrintSheet>}
     </>
+  )
+}
+
+/** What the forms need from the backend. Only inside an open dialog, so that a list of buttons asks for nothing. */
+function WithForms({ children }: { children: (setup: ConsentSetup, branches: Branch[]) => React.ReactNode }) {
+  const [setup, branches] = [useShared(consentSetup), useShared(branchList)]
+  if (setup.data && branches.data) return children(setup.data, branches.data)
+  const problem = setup.problem ?? branches.problem
+  return (
+    <div className="space-y-3 p-5">
+      <DialogTitle>Consent</DialogTitle>
+      <DialogDescription role={problem ? "alert" : "status"}>{problem ?? "Loading the consent form…"}</DialogDescription>
+      {problem && (
+        <Button variant="outline" size="sm" onClick={() => [consentSetup, branchList].forEach((list) => void list.reload())}>
+          Try again
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -482,7 +505,7 @@ export function ConsentDialog({ children, ...props }: Props & { children: React.
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-4xl">
-        <ConsentBody {...props} onDone={() => setOpen(false)} />
+        <WithForms>{(setup, branches) => <ConsentBody {...props} setup={setup} branch={branchOf(props.patient, branches)} onDone={() => setOpen(false)} />}</WithForms>
       </DialogContent>
     </Dialog>
   )
@@ -493,10 +516,9 @@ export const howSigned = (c: Consent) => (c.details?.otpPhone ? "OTP" : SIGNED_V
 export const witnessName = (c: Consent) => (c.witness === "—" ? "Not recorded" : c.witness)
 
 export function ViewConsentDialog({ consent: c, patient }: { consent: Consent; patient: Patient }) {
-  const { consentForms, consentUse, letterhead } = useClinicSettings()
   const d = c.details
-  const form = d?.form ?? fillWording(formFor(c.procedureId, consentForms, consentUse), formValues(patient, c.procedureId, d?.doctorId))
-  const isDigital = !!d && !d.pages.length
+  // The words as they were signed.
+  const form = d && !d.pages.length ? d.form : undefined
   const facts = [
     ["Signed", `${formatDate(c.date)}${d?.time ? `, ${formatTime(d.time)}` : ""}`],
     ["How", howSigned(c)],
@@ -538,20 +560,24 @@ export function ViewConsentDialog({ consent: c, patient }: { consent: Consent; p
               ))}
             </div>
           )}
-          {isDigital && (
-            <div className="rounded-lg border bg-muted/30 p-3 text-[13px]">
-              <FormWording form={form} language={d.language} />
-            </div>
+          {form && (
+            <WithForms>
+              {(setup, branches) => (
+                <>
+                  <div className="rounded-lg border bg-muted/30 p-3 text-[13px]">
+                    <FormWording form={form} texts={setup.texts} language={d!.language} />
+                  </div>
+                  <PrintSheet><ConsentPaper form={form} setup={setup} branch={branchOf(patient, branches)} names={namesOf(patient, c.procedureId, d!.doctorId)} language={d!.language} consent={c} /></PrintSheet>
+                </>
+              )}
+            </WithForms>
           )}
           {!d && <p className="rounded-lg border border-dashed p-4 text-center text-[13px] text-muted-foreground">This older record has no signed copy attached.</p>}
         </div>
-        {isDigital && (
-          <>
-            <Button variant="outline" onClick={() => window.print()}>
-              <Printer /> Print consent
-            </Button>
-            <PrintSheet><ConsentPaper form={form} letterhead={letterhead} patient={patient} procedureId={c.procedureId} language={d.language} doctorId={d.doctorId} consent={c} /></PrintSheet>
-          </>
+        {form && (
+          <Button variant="outline" onClick={() => window.print()}>
+            <Printer /> Print consent
+          </Button>
         )}
       </DialogContent>
     </Dialog>

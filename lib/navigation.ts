@@ -4,6 +4,7 @@ import {
   ChartColumn,
   ClipboardCheck,
   DatabaseZap,
+  DoorOpen,
   FileSignature,
   Gift,
   HardDrive,
@@ -14,6 +15,7 @@ import {
   Package,
   Pill,
   Receipt,
+  Settings,
   Shapes,
   Smartphone,
   Star,
@@ -35,11 +37,11 @@ import type { Role } from "@/lib/types"
 
 export interface NavItem {
   title: string
-  /** Shown under the icon while the sidebar is collapsed, where the full title is too wide. */
+  /** Shown where the full title is too wide: in the collapsed sidebar and in the line under the header. */
   short?: string
   href: string
   icon: LucideIcon
-  /** Pages listed in the second sidebar; `href` is then the first of them. */
+  /** Pages listed in the line under the header; `href` is then the first of them. */
   children?: NavItem[]
   /** Listed only for these roles. */
   only?: Role[]
@@ -84,16 +86,18 @@ const adminOperations = (base: string): NavGroup[] => [
       { title: "Clinic check", short: "Check", href: `${base}/clinic-check`, icon: Camera },
       {
         title: "Utility",
-        href: `${base}/staff`,
+        href: `${base}/branches`,
         icon: Wrench,
         children: [
-          { title: "Practice staff", href: `${base}/staff`, icon: Stethoscope },
-          { title: "Pricing catalog", href: `${base}/procedures`, icon: Tags },
+          { title: "Branches", href: `${base}/branches`, icon: Building },
+          { title: "Rooms", href: `${base}/rooms`, icon: DoorOpen },
+          { title: "Practice staff", short: "Staff", href: `${base}/staff`, icon: Stethoscope },
+          { title: "Treatments", href: `${base}/treatments`, icon: Tags },
           { title: "Categories", href: `${base}/categories`, icon: Shapes },
-          { title: "Package catalog", href: `${base}/package-catalog`, icon: Package },
-          { title: "Consent forms", href: `${base}/consent-forms`, icon: FileSignature },
-          { title: "Chat templates", href: `${base}/chat-templates`, icon: MessageSquareText },
-          { title: "WhatsApp templates", href: `${base}/whatsapp`, icon: MessageCircle },
+          { title: "Packages", href: `${base}/package-catalog`, icon: Package },
+          { title: "Consent forms", short: "Consents", href: `${base}/consent-forms`, icon: FileSignature },
+          { title: "Chat templates", short: "Chat", href: `${base}/chat-templates`, icon: MessageSquareText },
+          { title: "WhatsApp templates", short: "WhatsApp", href: `${base}/whatsapp`, icon: MessageCircle },
           { title: "Bill & email", href: `${base}/bill-template`, icon: MailCheck },
           { title: "Storage", href: `${base}/storage`, icon: HardDrive },
         ],
@@ -125,7 +129,7 @@ const PORTAL: PortalConfig = {
     {
       label: "Administration",
       items: [
-        { title: "Branches", href: "/super-admin/branches", icon: Building },
+        { title: "Settings", href: "/super-admin/settings", icon: Settings, only: ["super_admin"] },
         { title: "Data migration", short: "Migration", href: "/super-admin/migration", icon: DatabaseZap },
       ],
     },
@@ -153,5 +157,5 @@ export function redirectFor(role: Role, pathname: string) {
   return pathname === DOCTOR_HOME || pathname === "/super-admin/profile" || pathname.startsWith("/super-admin/patients/") ? undefined : DOCTOR_HOME
 }
 
-/** Every page of a portal, with second-sidebar pages in place of the item that opens them. */
+/** Every page of a portal, with the pages under the header in place of the item that opens them. */
 export const pagesOf = (portal: PortalConfig) => portal.nav.flatMap((g) => g.items.flatMap((i) => i.children ?? [i]))

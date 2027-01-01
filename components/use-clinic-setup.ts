@@ -1,14 +1,16 @@
 "use client"
 
 import { useSyncExternalStore } from "react"
+import type { StaffProfile } from "@/lib/api/clinic"
 import { categories } from "@/lib/categories"
-import { inventory, procedures, putInventoryItem, putProcedure, putStaff, staff, staffLeaves, TODAY } from "@/lib/data"
+import { branches, inventory, OWNER, procedures, putInventoryItem, putStaff, staff, TODAY } from "@/lib/data"
 import { PACKAGE_PLANS } from "@/lib/packages"
 import { signedInId } from "@/lib/session"
 import { addBatch, stockKey, takeStock } from "@/lib/stock"
 import type { Category, InventoryItem, PackagePlan, Procedure, Staff, StaffLeave, StockBatch, StockMove } from "@/lib/types"
 
-// Procedures, staff, working hours and stock edited this session. In memory only, like
+// Sample data for the pages that are not connected to the backend yet; the real lists are in lib/clinic-data.
+// Procedures, staff and stock edited this session. In memory only, like
 // bookings; the lists in lib/data are changed too, so every other page sees the edits.
 interface ClinicSetup {
   /** Treatment categories. */
@@ -21,6 +23,8 @@ interface ClinicSetup {
   plans: PackagePlan[]
   /** Newest first. */
   moves: StockMove[]
+  /** Id of the signed-in person who was added to the sample staff. */
+  signedIn?: string
 }
 
 let state: ClinicSetup = { categories: [...categories], procedures: [...procedures], staff: [...staff], leaves: [], inventory: [...inventory], plans: PACKAGE_PLANS, moves: [] }
@@ -42,65 +46,17 @@ export function useClinicSetup() {
 
 export const newId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 
-export function saveProcedure(p: Procedure) {
-  putProcedure(p)
-  update({ procedures: [...procedures] })
-}
-
-/** Treatments of a renamed category follow it. */
-export function saveCategory(category: Category) {
-  const at = categories.findIndex((c) => c.id === category.id)
-  const before = categories[at]
-  if (before) categories[at] = category
-  else categories.push(category)
-  if (before && before.name !== category.name) moveTreatments(before.name, category.name)
-  update({ categories: [...categories], procedures: [...procedures] })
-}
-
-/** Its treatments go to the category named `moveTo`. Returns a function that puts everything back. */
-export function removeCategory(id: string, moveTo?: string) {
-  const at = categories.findIndex((c) => c.id === id)
-  const [category] = categories.splice(at, 1)
-  const moved = moveTo ? moveTreatments(category.name, moveTo) : []
-  update({ categories: [...categories], procedures: [...procedures] })
-  return () => {
-    categories.splice(at, 0, category)
-    for (const p of procedures.filter((x) => moved.includes(x.id))) putProcedure({ ...p, category: category.name })
-    update({ categories: [...categories], procedures: [...procedures] })
-  }
-}
-
-function moveTreatments(from: string, to: string) {
-  const moving = procedures.filter((p) => p.category === from)
-  for (const p of moving) putProcedure({ ...p, category: to })
-  return moving.map((p) => p.id)
-}
-
 export function saveStaff(s: Staff) {
   putStaff(s)
   update({ staff: [...staff] })
 }
 
-export function savePlan(plan: PackagePlan) {
-  update({ plans: state.plans.some((p) => p.id === plan.id) ? state.plans.map((p) => (p.id === plan.id ? plan : p)) : [plan, ...state.plans] })
-}
-
-/** Returns a function that puts the package back where it was. */
-export function removePlan(id: string) {
-  const at = state.plans.findIndex((p) => p.id === id)
-  const plan = state.plans[at]
-  update({ plans: state.plans.filter((p) => p.id !== id) })
-  return () => update({ plans: state.plans.toSpliced(at, 0, plan) })
-}
-
-export function addLeave(leave: Omit<StaffLeave, "id">) {
-  staffLeaves.push({ ...leave, id: crypto.randomUUID() })
-  update({ leaves: [...staffLeaves] })
-}
-
-export function removeLeave(id: string) {
-  staffLeaves.splice(0, staffLeaves.length, ...staffLeaves.filter((l) => l.id !== id))
-  update({ leaves: [...staffLeaves] })
+/** The sample data does not know who signs in, so the person takes a place in the sample staff: the super admin that of the sample one, everyone else as a new user of the first sample branch. */
+export function addSignedIn(me: StaffProfile) {
+  const sample = staff.find((s) => s.id === OWNER.id)!
+  const details = { name: me.name, email: me.email }
+  putStaff(me.isSuperAdmin ? { ...sample, ...details } : { ...sample, ...details, id: me.staffId, role: "user", phone: "", branchId: branches[0].id })
+  update({ staff: [...staff], signedIn: me.staffId })
 }
 
 export function saveItem(item: InventoryItem) {

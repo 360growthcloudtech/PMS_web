@@ -1,5 +1,6 @@
 // What a user may see and do. The super admin gives each user a place (zones or branches) and a role.
-// Every role sets one level for each area. There is no server yet, so this only hides screens; the backend must check it too.
+// Every role sets one level for each area. This only hides screens; the backend checks every request itself.
+import type { Level } from "@/lib/api/clinic"
 import type { Zone } from "@/lib/types"
 
 export const USER_LEVELS = {
@@ -33,8 +34,8 @@ export const USER_AREAS = {
   notes: area("Notes, photos & consents", ["none", "edit"], { edit: "In the patient's chart. Also needs Patients on Edit." }),
   packages: area("Packages & loyalty", ORDER, { numbers: "Running, sold and ending soon", list: "Package, patient and end date", view: "Price and sessions used", edit: "Sell packages, points and pipeline" }, "/packages", ["/loyalty", "/pipeline"]),
   inventory: area("Inventory & pharmacy", ORDER, { numbers: "Stock value, low stock and expiry", list: "Item, quantity and expiry", view: "Cost, supplier and batches", edit: "Add stock and give medicines" }, "/inventory", ["/pharmacy"]),
-  staff: area("Staff", ORDER, { numbers: "How many people work here", list: "Name, role and branch", view: "Phone, email and working hours", edit: "Add staff and set their permissions" }, "/staff"),
-  prices: area("Prices & templates", ["none", "list", "edit"], { list: "The price list", edit: "Change prices, packages, forms and messages" }, "/procedures", ["/categories", "/package-catalog", "/consent-forms", "/chat-templates", "/whatsapp", "/bill-template", "/storage"]),
+  staff: area("Staff", ORDER, { numbers: "How many people work here", list: "Name, role and branch", view: "Phone, email and working hours", edit: "Add staff and set their permissions" }, "/staff", ["/staff/leave"]),
+  prices: area("Prices & templates", ["none", "list", "edit"], { list: "The price list", edit: "Change prices, packages, forms and messages" }, "/treatments", ["/rooms", "/categories", "/package-catalog", "/consent-forms", "/chat-templates", "/whatsapp", "/bill-template", "/storage"]),
   checks: area("Clinic check", ["none", "view", "edit"], { view: "See the daily photos of the clinic", edit: "Send the photos, and mark them good or not" }, "/clinic-check"),
   reports: area("Dashboard & reports", ["none", "view"], { view: "Dashboard, reports and feedback" }, "/reports", ["/feedback"]),
 }
@@ -44,8 +45,12 @@ export type UserLevels = Record<UserArea, UserLevel>
 
 export const areaHint = (id: UserArea, level: UserLevel) => USER_AREAS[id].hints[level] ?? USER_LEVELS[level].hint
 
-/** Every area at this level, or the nearest lower one it has. */
-export const everyArea = (level: UserLevel) => Object.fromEntries(AREA_IDS.map((id) => [id, USER_AREAS[id].options.findLast((o) => atLeast(level, o)) ?? "none"])) as UserLevels
+/** The level, or the nearest lower one that the area has. */
+const fit = (id: UserArea, level: UserLevel) => USER_AREAS[id].options.findLast((o) => atLeast(level, o)) ?? "none"
+const forEachArea = (level: (id: UserArea) => UserLevel) => Object.fromEntries(AREA_IDS.map((id) => [id, fit(id, level(id))])) as UserLevels
+export const everyArea = (level: UserLevel) => forEachArea(() => level)
+/** From the backend, which writes "Billing": "Edit". */
+export const levelsFrom = (levels: Record<string, Level>) => forEachArea((id) => (levels[id[0].toUpperCase() + id.slice(1)] ?? "None").toLowerCase() as UserLevel)
 
 export interface UserRole {
   id: string

@@ -3,8 +3,8 @@
 // Shared by the pricing and package tables.
 import type { ColDef, GridOptions } from "ag-grid-community"
 import { NumberInput, Select } from "@mantine/core"
-import { toast } from "sonner"
 import { inrFormatter } from "@/components/grid-cells"
+import { act } from "@/lib/act"
 
 type Compare = "max" | "min" | "is" | "between"
 const COMPARE: { value: Compare; label: string }[] = [
@@ -49,7 +49,8 @@ export const PRICE_GRID: GridOptions = {
   tooltipShowDelay: 300,
   singleClickEdit: true,
   stopEditingWhenCellsLoseFocus: true,
-  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 90, cellStyle: { lineHeight: "50px" } },
+  // "equals": a cell also shows things beside its own value, so a changed row is always drawn again.
+  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 90, cellStyle: { lineHeight: "50px" }, equals: () => false },
 }
 
 export function TwoLines({ icon, name, sub }: { icon: React.ReactNode; name: string; sub: React.ReactNode }) {
@@ -65,7 +66,7 @@ export function TwoLines({ icon, name, sub }: { icon: React.ReactNode; name: str
 }
 
 /** Typed straight into the cell; anything that is not a price is ignored. */
-export const editablePrice = <T extends { name: string; price: number }>(save: (row: T) => void): ColDef<T> => ({
+export const editablePrice = <T extends { name: string; price: number }>(save: (row: T) => Promise<void>): ColDef<T> => ({
   headerName: "Price",
   headerTooltip: "Before tax. Click a price to change it.",
   editable: true,
@@ -75,8 +76,7 @@ export const editablePrice = <T extends { name: string; price: number }>(save: (
   valueSetter: ({ data, newValue }) => {
     const price = Number(newValue)
     if (!(price >= 1) || price === data.price) return false
-    save({ ...data, price })
-    toast.success("Price saved", { description: data.name })
+    void act(save({ ...data, price }), "Price saved", data.name)
     return false
   },
   minWidth: 105,

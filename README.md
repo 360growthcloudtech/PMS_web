@@ -8,20 +8,50 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Open `/` to sign in with a staff email (for example `vikram.malhotra@skinfinityderma.in`) and any password.
+Set the address of the backend in `.env.local` (see `.env.example`) and start the backend. Open `/` and sign in. Our admin panel (`owner_pms_web`) adds a clinic and gives a link for its super admin. The link opens `/welcome`, where they choose the first password.
 
-- **Password, then PIN.** A browser can keep the password but not the PIN, so everyone types the PIN too. The first time each person chooses one.
-- **The super admin** gets a code by email instead of the PIN step (demo code in `lib/otp.ts`, shown on the screen).
-- **After that only the PIN:** the screen locks after `LOCK_MINUTES` without work (`lib/pin.ts`), or with "Lock screen" in the menu of your name. Open forms stay as they were.
+- **Everyone, also the super admin:** email and password, then their PIN. The first time they choose the PIN. A browser can keep the password but not the PIN.
+- **A code by email for the super admin** instead of the PIN: `Login:ClinicStaff:SuperAdminCodeByEmail` of the backend. The portal then asks for it by itself.
+- **After that only the PIN:** the screen locks after `LOCK_MINUTES` without work (`lib/login-rules.ts`), or with "Lock screen" in the menu of your name. Open forms stay as they were.
 - **Forgot the PIN:** a code by email, then a new PIN.
 
-The screens are not connected to the backend yet; the demo keeps the PINs in the browser and protects nothing.
+The login is a cookie that the backend sets and no script can read. `lib/session.ts` only remembers who it is, to show the right screens. The portal and the backend must be on the same site, such as `clinic.example.com` and `api.example.com`.
+
+Connected to the backend: the login, and under Utility the branches, rooms, staff, treatments, categories and package catalog (`lib/clinic-data.ts`). The other pages still show sample data, whoever signs in.
 
 ## Portal
 
 | Portal | Route | Signed in as | Highlights |
 | --- | --- | --- | --- |
 | Clinic (all staff) | `/super-admin` | Vikram Malhotra | One sign-in for everyone. Everyone sees the full menu; users see what their access allows; doctors also get their own dashboard (today and performance) and extra profile sections. Dashboard, live status board, appointment calendar by doctor/therapist/room with conflict blocking, patients (duplicate check, QR self-registration), billing with package deduction + loyalty + GST, packages, loyalty, procedures, staff, attendance, inventory, WhatsApp templates, feedback, reports, users & role-permission matrix, 50k-record migration wizard |
+
+## Talking to the backend
+
+`lib/api/clinic` has the types and functions of the clinic APIs, made by OpenAPI Generator from the Swagger of the backend. Never edit it by hand.
+
+```sh
+cp .env.example .env.local   # once: the address of the backend
+npm run api                  # after an API has changed; the backend must be running with Swagger on
+npm run api -- --saved       # the same from the saved lib/api/clinic.swagger.json, without a backend
+npm run api:check            # for CI: fails when the client does not match the saved Swagger
+```
+
+Making it needs Java 11 or newer; running the web does not. The version of the generator is in `openapitools.json`.
+Commit `lib/api` with the change that needed it, so the difference in the APIs can be read.
+
+Always call through `lib/api/client.ts`. It adds the address, sends the login cookie, and turns every mistake into an `ApiError`:
+
+```ts
+import { api, ApiError } from "@/lib/api/client"
+
+try {
+  await api.login.changePin({ changePinRequest: { password, oldPin, pin } })
+} catch (e) {
+  if (e instanceof ApiError) show(e.message) // e.code is for decisions, e.fields for the fields of a form
+}
+```
+
+`lib/session.ts` handles what every API can answer: the login has ended (back to the sign-in page), or the screen needs the PIN (the lock screen).
 
 ## Clinic check
 

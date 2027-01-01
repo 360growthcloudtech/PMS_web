@@ -1,22 +1,19 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { useEffect, useRef, useSyncExternalStore } from "react"
 import { Lock } from "lucide-react"
 import { PinSteps } from "@/components/auth/pin-steps"
 import { BrandLogo } from "@/components/brand-logo"
 import { Button } from "@/components/ui/button"
-import { useClinicSetup } from "@/components/use-clinic-setup"
-import { isLocked, lockIfUnused, noteUse, signedInId, signOut, subscribeToSession, unlock } from "@/lib/session"
+import { currentLogin, isLocked, lockIfUnused, noteUse, refreshLogin, showUnlocked, signOut, subscribeToSession } from "@/lib/session"
 
 const WORK = ["pointerdown", "keydown", "wheel", "touchstart"] as const
 const NOTE_EVERY = 5_000
 
 /** Locks the portal after a time without work. The page below stays as it is, so a half-filled form is not lost. */
 export function LockScreen() {
-  const router = useRouter()
   const locked = useSyncExternalStore(subscribeToSession, isLocked, () => false)
-  const { staff } = useClinicSetup()
+  const login = useSyncExternalStore(subscribeToSession, currentLogin, () => null)
   const box = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -28,8 +25,10 @@ export function LockScreen() {
       if (isLocked() || Date.now() - noted < NOTE_EVERY) return
       noted = Date.now()
       noteUse()
+      void refreshLogin()
     }
     if (!isLocked()) noteUse()
+    void refreshLogin()
     WORK.forEach((e) => window.addEventListener(e, onWork, { capture: true, passive: true }))
     document.addEventListener("visibilitychange", lockIfUnused)
     const timer = setInterval(lockIfUnused, NOTE_EVERY)
@@ -67,12 +66,7 @@ export function LockScreen() {
     }
   }, [locked])
 
-  if (!locked) return null
-  const person = staff.find((s) => s.id === signedInId())!
-  const leave = () => {
-    signOut()
-    router.push("/")
-  }
+  if (!locked || !login) return null
   return (
     <dialog ref={box} aria-label="Screen locked" className="pointer-events-auto m-0 size-full max-h-none max-w-none bg-linear-to-br from-[#1d3f73] via-[#1f6f93] to-[#6fae5c] p-4 text-foreground print:hidden">
       <div className="grid min-h-full place-items-center">
@@ -85,9 +79,9 @@ export function LockScreen() {
               <Lock className="size-4" /> Locked
             </span>
           </div>
-          <PinSteps person={person} title={person.name} hint="Type your PIN to go on where you stopped" onDone={unlock} onTooMany={leave} />
+          <PinSteps hasPin title={login.name} hint="Type your PIN to go on where you stopped" onOpen={showUnlocked} />
           <div className="border-t pt-4">
-            <Button type="button" variant="outline" size="lg" className="h-11 w-full" onClick={leave}>
+            <Button type="button" variant="outline" size="lg" className="h-11 w-full" onClick={signOut}>
               Sign in as someone else
             </Button>
           </div>

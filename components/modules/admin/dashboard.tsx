@@ -9,6 +9,7 @@ import { useBranch } from "@/components/branch-context"
 import { DateRangeFilter, type DateRangeValue } from "@/components/date-range-filter"
 import { MetricChart, MetricStrip, PaidBy, showMetric } from "@/components/modules/admin/dashboard-metrics"
 import { BarRows, FilterChip, Headline, Nothing, Part, Rows, Share, Split, Tile } from "@/components/modules/admin/dashboard-tiles"
+import { LeaveTile } from "@/components/modules/admin/leave-today"
 import { PatientAvatar } from "@/components/patient-avatar"
 import { RegisterPatientDialog } from "@/components/register-patient-dialog"
 import { StatusBadge } from "@/components/status-badge"
@@ -228,7 +229,7 @@ interface Todo {
 
 /** What somebody has to do something about, most pressing first. */
 function todosFor(board: Dashboard, base: string, unread: { count: number; patientId?: string }): Todo[] {
-  const { today, stock, owed, packages: pkg, feedback, messages, team, storage, score, patients } = board
+  const { today, stock, owed, packages: pkg, feedback, messages, storage, score, patients } = board
   const all: (Todo | false)[] = [
     today.waiting > 0 && { icon: Clock, tone: "rose", count: today.waiting, text: `${some(today.waiting, "patient")} waiting now`, href: `${base}/front-desk` },
     unread.count > 0 && { icon: MessagesSquare, tone: "rose", count: unread.count, text: `unread ${some(unread.count, "message")}`, href: `${base}/patients/${unread.patientId}?tab=chat` },
@@ -243,7 +244,6 @@ function todosFor(board: Dashboard, base: string, unread: { count: number; patie
     score.without.length > 0 && { icon: Target, tone: "amber", count: score.without.length, text: `without targets: ${score.without.join(", ")}`, href: `${base}/branches` },
     patients.toConvert > 0 && { icon: TrendingUp, tone: "sky", count: formatNumber(patients.toConvert), text: "consulted, no package yet", href: `${base}/pipeline` },
     pkg.lastSession > 0 && { icon: PackageCheck, tone: "sky", count: pkg.lastSession, text: `${some(pkg.lastSession, "package")} on the last session`, href: `${base}/packages` },
-    team.total > team.here && { icon: Users, tone: "sky", count: team.total - team.here, text: "staff away today", href: `${base}/staff` },
   ]
   return all.filter((t) => t !== false)
 }
@@ -340,6 +340,7 @@ export function AdminDashboard({ base }: { base: string }) {
       </div>
 
       <Part title="Today" note={`As of ${formatTime(NOW_TIME)}`}>
+        <LeaveTile className="md:col-span-2 xl:col-span-12" />
         <Tile icon={Flame} tone="amber" title="Clinic right now" note={`${board.rooms.free} of ${board.rooms.total} rooms free`} href={`${base}/front-desk`} className="md:col-span-2 xl:col-span-5">
           <LiveTile board={board} base={base} />
         </Tile>

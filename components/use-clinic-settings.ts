@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react"
 import { defaultAccess, type StaffAccess } from "@/lib/access"
 import { BILL_TEMPLATE, type BillTemplate } from "@/lib/bill-template"
 import { CHAT_TEMPLATES, type ChatTemplate } from "@/lib/chat-templates"
-import { CONSENT_TEMPLATES, LETTERHEAD, OVERALL_ID, type ConsentTemplate, type ConsentUse, type Letterhead } from "@/lib/consent-form"
 import { type ClinicTargets, TARGETS } from "@/lib/targets"
 import type { Staff } from "@/lib/types"
 import { SUPPORT_QUERIES, type SupportQuery, WA_TEMPLATES, type WaTemplate } from "@/lib/whatsapp"
@@ -21,10 +20,6 @@ interface ClinicSettings {
   calendar: CalendarSettings
   /** Staff id → permissions changed by hand; the rest follow their role. */
   access: Record<string, StaffAccess>
-  consentForms: ConsentTemplate[]
-  consentUse: ConsentUse
-  /** Logo and address on every consent form. */
-  letterhead: Letterhead
   chatTemplates: ChatTemplate[]
   waTemplates: WaTemplate[]
   supportQueries: SupportQuery[]
@@ -38,9 +33,6 @@ interface ClinicSettings {
 let state: ClinicSettings = {
   calendar: { firstDay: "monday", slot: 15 },
   access: {},
-  consentForms: CONSENT_TEMPLATES,
-  consentUse: "treatment",
-  letterhead: LETTERHEAD,
   chatTemplates: CHAT_TEMPLATES,
   waTemplates: WA_TEMPLATES,
   supportQueries: SUPPORT_QUERIES,
@@ -71,12 +63,6 @@ export const saveAccess = (staffId: string, access: StaffAccess) => saveSettings
 
 const put = <T extends { id: string }>(list: T[], item: T) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item])
 
-/** A treatment has one form, so it leaves any other form it was on. */
-export function saveConsentForm(form: ConsentTemplate) {
-  const others = state.consentForms.map((f) => (f.id === form.id || f.id === OVERALL_ID ? f : { ...f, procedureIds: f.procedureIds.filter((p) => !form.procedureIds.includes(p)) }))
-  saveSettings({ consentForms: put(others, form) })
-}
-
 export const saveChatTemplate = (t: ChatTemplate) => saveSettings({ chatTemplates: put(state.chatTemplates, t) })
 
 export const saveTargets = (t: ClinicTargets) => saveSettings({ targets: put(state.targets, t) })
@@ -85,12 +71,7 @@ export const switchWaTemplate = (id: string, enabled: boolean) => saveSettings({
 
 export const sendSupportQuery = (q: SupportQuery) => saveSettings({ supportQueries: [...state.supportQueries, q] })
 
-/** Both return a function that puts the list back. */
-export function removeConsentForm(id: string) {
-  const { consentForms } = state
-  saveSettings({ consentForms: consentForms.filter((f) => f.id !== id) })
-  return () => saveSettings({ consentForms })
-}
+/** Returns a function that puts the list back. */
 export function removeChatTemplate(id: string) {
   const { chatTemplates } = state
   saveSettings({ chatTemplates: chatTemplates.filter((t) => t.id !== id) })

@@ -1,12 +1,11 @@
 "use client"
 
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react"
-import { useClinicSetup } from "@/components/use-clinic-setup"
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react"
+import { addSignedIn, useClinicSetup } from "@/components/use-clinic-setup"
 import { setupOf, useClinicUsers } from "@/components/use-clinic-users"
 import { filterName, OWNER, placeFilter, type BranchFilter } from "@/lib/data"
-import { ROLE_LABELS } from "@/lib/format"
-import { signedInId, subscribeToSession } from "@/lib/session"
-import type { UserLevels } from "@/lib/user-access"
+import { currentLogin, staffIdOf, subscribeToSession, viewedId } from "@/lib/session"
+import { levelsFrom, type UserLevels } from "@/lib/user-access"
 import type { Role } from "@/lib/types"
 
 export interface CurrentUser {
@@ -28,25 +27,35 @@ export function useCurrentUser() {
   return user
 }
 
-/** The person signed in. The server cannot know who that is, so until the browser says, `known` is false and this is the super admin. */
-export function usePortalUser(): { user: CurrentUser; known: boolean } {
-  const signedIn = useSyncExternalStore(subscribeToSession, signedInId, () => null)
-  const { staff } = useClinicSetup()
+/** The person signed in. The web server cannot know who that is, so until the browser says, `known` is false and this is a sample person. */
+export function usePortalUser(): { user: CurrentUser; known: boolean; signedOut: boolean; isViewed: boolean } {
+  const me = useSyncExternalStore(subscribeToSession, currentLogin, () => undefined)
+  const { staff, signedIn } = useClinicSetup()
+  useEffect(() => {
+    if (me) addSignedIn(me)
+  }, [me])
+  const known = !!me && signedIn === me.staffId
+  const person = staff.find((s) => s.id === (known ? staffIdOf(me) : OWNER.id))!
+  const viewed = useSyncExternalStore(subscribeToSession, viewedId, () => null)
+  const shown = (me?.isSuperAdmin && staff.find((s) => s.id === viewed)) || null
   const users = useClinicUsers()
   const user = useMemo<CurrentUser>(() => {
-    const person = staff.find((s) => s.id === signedIn) ?? staff.find((s) => s.id === OWNER.id)!
-    const setup = person.role === "user" ? setupOf(person, users) : undefined
-    const place = setup && placeFilter(setup.place)
-    return {
-      id: person.id,
-      name: person.name,
-      subtitle: person.id === OWNER.id ? OWNER.subtitle : place ? `User, ${filterName(place)}` : person.speciality || ROLE_LABELS[person.role],
-      branchId: person.role === "super_admin" || person.role === "admin" ? "all" : (place ?? person.branchId),
-      role: person.role,
-      levels: setup?.levels,
+    if (shown) {
+      const { place, levels } = setupOf(shown, users)
+      const branchId = placeFilter(place)
+      return { id: shown.id, name: shown.name, subtitle: `User, ${filterName(branchId)}`, branchId, role: shown.role, levels }
     }
-  }, [signedIn, staff, users])
-  return { user, known: signedIn !== null }
+    const { id, name, role, branchId } = person
+    return {
+      id,
+      name: me?.name ?? name,
+      subtitle: me && !me.isSuperAdmin ? me.clinicName : "Super admin",
+      branchId: role === "super_admin" ? "all" : branchId,
+      role,
+      levels: me && role === "user" ? levelsFrom(me.levels) : undefined,
+    }
+  }, [shown, users, person, me])
+  return { user, known, signedOut: me === null, isViewed: !!shown }
 }
 
 /** Shown to everyone else on pages that list one doctor's own work. */

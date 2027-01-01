@@ -51,7 +51,7 @@ function NavGroups({ groups, base, pathname }: { groups: NavGroup[]; base: strin
             >
               <Link href={item.href} aria-label={item.title}>
                 <item.icon />
-                {/* Opens a second sidebar. */}
+                {/* Opens the line of pages under the header. */}
                 {item.children && <ChevronRight aria-hidden className="absolute top-1/2 right-2 size-4! -translate-y-1/2 opacity-80 group-data-[collapsible=icon]:right-1 group-data-[collapsible=icon]:size-3!" />}
                 <span className="hidden text-[10px] leading-3 font-medium whitespace-nowrap group-data-[collapsible=icon]:block">{item.short ?? item.title}</span>
                 <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
@@ -169,11 +169,9 @@ export function AppSidebar({ portal }: { portal: PortalConfig }) {
                   <Lock />
                   Lock screen
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/" onClick={signOut}>
-                    <LogOut />
-                    Logout
-                  </Link>
+                <DropdownMenuItem onSelect={signOut}>
+                  <LogOut />
+                  Logout
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

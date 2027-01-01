@@ -101,21 +101,6 @@ export function putStaff(s: (typeof staff)[number]) {
   put(staff, s, (x) => x.id === s.id)
   staffMap.set(s.id, s)
 }
-export function putProcedure(p: (typeof procedures)[number]) {
-  put(procedures, p, (x) => x.id === p.id)
-  procedureMap.set(p.id, p)
-}
-/** Use `updateBranch`, `addRoom` and the others from components/branch-context, which also update open screens. */
-export function putBranch(b: (typeof branches)[number]) {
-  put(branches, b, (x) => x.id === b.id)
-  branchMap.set(b.id, b)
-}
-export function putRoom(r: (typeof rooms)[number]) {
-  put(rooms, r, (x) => x.id === r.id)
-  roomMap.set(r.id, r)
-}
-/** Stays findable by id, for past visits. */
-export const deleteRoom = (id: string) => rooms.splice(0, rooms.length, ...rooms.filter((r) => r.id !== id))
 export const putInventoryItem = (i: (typeof inventory)[number]) => put(inventory, i, (x) => x.id === i.id && x.branchId === i.branchId)
 export const staffLeaves: StaffLeave[] = []
 export const doctorOptions = (branchId: string) => staff.filter((s) => s.role === "doctor" && s.branchId === branchId).map((d) => ({ value: d.id, label: d.name }))

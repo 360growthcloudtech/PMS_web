@@ -235,7 +235,7 @@ function FromCatalog({ onPick }: { onPick: (patch: Partial<AppItem>) => void }) 
   return (
     <Select
       size="sm"
-      label="Fill from the pricing catalog"
+      label="Fill from the treatments"
       placeholder="Search a treatment"
       searchable
       value={null}

@@ -1,246 +1,163 @@
 "use client"
 
-import { useRouter } from "next/navigation"
-import { useCallback, useMemo, useState } from "react"
-import type { ColDef, GridOptions, ICellRendererParams } from "ag-grid-community"
-import { CalendarOff, Clock, IndianRupee, Lock, Mail, Pencil, Phone, ShieldCheck, Star, Stethoscope, UserPlus, UserRound, Users } from "lucide-react"
+import { useState } from "react"
+import { Eye, Pencil, Stethoscope, Trash2, UserPlus, UserRound, UserRoundX, Users } from "lucide-react"
 import { toast } from "sonner"
-import { useBranch } from "@/components/branch-context"
-import { useCurrentUser } from "@/components/current-user"
-import { DataGrid } from "@/components/data-grid"
-import { StatusCell } from "@/components/grid-cells"
-import { AccessDialog } from "@/components/modules/admin/access-dialog"
-import { LeaveDialog } from "@/components/modules/admin/leave-dialog"
+import { BranchBoard } from "@/components/branch-board"
+import { FormDialog } from "@/components/form-dialog"
+import { LeaveBar } from "@/components/modules/admin/leave-today"
 import { StaffDialog } from "@/components/modules/admin/staff-dialog"
-import { StatusBadge } from "@/components/status-badge"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { accessOf, useClinicSettings } from "@/components/use-clinic-settings"
-import { useClinicSetup } from "@/components/use-clinic-setup"
-import { useRoleName } from "@/components/use-clinic-users"
+import { Unready } from "@/components/unready"
 import { BigButton, OneScreen, StatStrip, type Stat } from "@/components/workbench"
-import { presetOf, type StaffAccess } from "@/lib/access"
-import { addDays, branchName, inBranch, isSeveral, procedureName, TODAY } from "@/lib/data"
-import { formatDateShort, formatINR, formatTime, initials, ROLE_LABELS } from "@/lib/format"
-import { hoursLines, hoursSummary, modeOf, shiftText, VISIT_MODES } from "@/lib/schedule"
-import type { Role, Staff } from "@/lib/types"
-import { cn } from "@/lib/utils"
+import { api } from "@/lib/api/client"
+import type { Branch, RoleKind, StaffChoices, StaffMember } from "@/lib/api/clinic"
+import { useShared } from "@/lib/api/list"
+import { branchList, change, leaveList, staffChoices, staffList } from "@/lib/clinic-data"
+import { formatDateShort, formatINR, initials } from "@/lib/format"
+import { leavesOf, type StaffLeave } from "@/lib/leave"
+import { hoursLines, modeOf, shiftText, VISIT_MODES } from "@/lib/schedule"
+import { seesPatients, showMobile, STATUS_LABELS, weekOfHours } from "@/lib/staff"
 
-export function DoctorProfileCard({ d, onEdit }: { d: Staff; onEdit?: () => void }) {
-  const { days, time } = hoursSummary(d.hours)
-  return (
-    <Card>
-      <CardContent className="space-y-3">
-        <div className="flex items-start gap-3">
-          <Avatar size="lg">
-            <AvatarFallback className="bg-primary/10 text-primary">{initials(d.name)}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold">{d.name}</p>
-            <p className="truncate text-xs text-muted-foreground">{d.qualification}</p>
-            <p className="truncate text-xs font-medium text-primary">{d.speciality}</p>
-          </div>
-          <span className="flex items-center gap-1 text-sm font-medium">
-            <Star className="size-3.5 fill-amber-400 text-amber-400" /> {d.rating || "New"}
-          </span>
-          {onEdit && (
-            <Button variant="ghost" size="icon-sm" className="-mt-1 -mr-1" aria-label={`Edit ${d.name}`} onClick={onEdit}>
-              <Pencil />
-            </Button>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <Clock className="size-3.5" /> {time}
-          </span>
-          <span>{days}</span>
-          <span className="flex items-center gap-1.5">
-            <IndianRupee className="size-3.5" /> {formatINR(d.fee ?? 0)} consult
-          </span>
-          <span>{d.experience} yrs experience</span>
-          <span className="flex items-center gap-1.5">
-            <Phone className="size-3.5" /> {d.phone}
-          </span>
-          <span className="flex items-center gap-1.5 truncate">
-            <Mail className="size-3.5" /> {d.email.split("@")[0] || "No email"}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {d.procedures?.map((p) => (
-            <Badge key={p} variant="outline" className="text-[11px]">
-              {procedureName(p)}
-            </Badge>
-          ))}
-        </div>
-        <div className="flex items-center justify-between border-t pt-2 text-xs">
-          <span className="text-muted-foreground">{branchName(d.branchId)}</span>
-          <StatusBadge status={d.status} />
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-const GRID: GridOptions = {
-  rowHeight: 52,
-  headerHeight: 36,
-  tooltipShowDelay: 300,
-  // Headers only sort; the page has its own filters.
-  defaultColDef: { sortable: true, resizable: true, flex: 1, minWidth: 90, cellStyle: { lineHeight: "50px" } },
-}
-
-type Row = Staff & { access: StaffAccess; /** Role under User management, for users. */ userRole?: string; lastSeen: string; /** Last day of the leave they are on today. */ awayTill?: string }
-
-const seesPatients = (s: Staff) => s.role === "doctor" || s.role === "therapist"
-const hoursText = (s: Staff) =>
-  hoursLines(s.hours)
-    .map((l) => `${l.days}: ${shiftText(l.shift)}${seesPatients(s) ? `, ${VISIT_MODES[modeOf(l.shift)].toLowerCase()}` : ""}`)
-    .join(" · ")
-
-function HoursCell({ data }: ICellRendererParams<Row>) {
-  if (!data) return null
-  const { days, time } = hoursSummary(data.hours)
-  return (
-    <div className="flex h-full flex-col justify-center leading-tight">
-      <span className="truncate">{time}</span>
-      <span className={cn("mt-0.5 truncate text-[11px]", data.awayTill ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{data.awayTill ? `Away till ${formatDateShort(data.awayTill)}` : days}</span>
-    </div>
-  )
-}
-
-function NameCell({ data }: ICellRendererParams<Row>) {
-  if (!data) return null
-  return (
-    <div className="flex h-full items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-xs font-semibold text-primary">{initials(data.name)}</span>
-      <div className="min-w-0 leading-tight">
-        <div className="truncate font-medium">{data.name}</div>
-        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{[ROLE_LABELS[data.role], data.speciality].filter(Boolean).join(" · ")}</div>
-      </div>
-    </div>
-  )
-}
-
-function AccessCell({ data }: ICellRendererParams<Row>) {
-  if (!data) return null
-  const { login, levels } = data.access
-  const preset = data.userRole ?? presetOf(levels)
-  return (
-    <span className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2 align-middle text-xs leading-none font-medium", !login ? "bg-muted text-muted-foreground" : preset === "Administrator" ? "bg-violet-500/10 text-violet-700 dark:text-violet-300" : "bg-primary/10 text-primary")}>
-      {login ? <ShieldCheck className="size-3.5" /> : <Lock className="size-3.5" />}
-      {login ? preset : "No access"}
-    </span>
-  )
-}
-
-const alertText = ({ access }: Row) => {
-  const on = Object.values(access.alerts).filter((s) => s !== "off")
-  return on.length && access.channels.length ? `${on.length} by ${access.channels.join(", ")}` : "Off"
-}
-
+const works = (s: StaffMember) => s.status !== "Left"
 const FILTERS = {
-  everyone: { label: "Everyone", hint: "All the people who work here", icon: Users, tone: "blue", match: () => true },
-  doctors: { label: "Doctors", hint: "Show only doctors", icon: Stethoscope, tone: "sky", match: (r) => r.role === "doctor" },
-  others: { label: "Other staff", hint: "Therapists, front desk, pharmacy and users", icon: UserRound, tone: "teal", match: (r) => r.role !== "doctor" },
-  admins: { label: "Administrators", hint: "Can change everything, including staff and prices", icon: ShieldCheck, tone: "violet", match: (r) => r.access.login && presetOf(r.access.levels) === "Administrator" },
-  locked: { label: "No access", hint: "Cannot sign in", icon: Lock, tone: "rose", match: (r) => !r.access.login },
-} satisfies Record<string, Omit<Stat<string>, "id" | "value"> & { match: (r: Row) => boolean }>
+  everyone: { title: "All staff", label: "Everyone", hint: "All the people who work here", icon: Users, tone: "blue", match: works },
+  doctors: { title: "All doctors", label: "Doctors", hint: "Show only doctors", icon: Stethoscope, tone: "sky", match: (s) => works(s) && s.kind === "Doctor" },
+  others: { title: "Other staff", label: "Other staff", hint: "Therapists, front desk, pharmacy", icon: UserRound, tone: "teal", match: (s) => works(s) && s.kind !== "Doctor" },
+  left: { title: "Inactive", label: "Inactive", hint: "People who do not work here any more", icon: UserRoundX, tone: "amber", match: (s) => !works(s) },
+} satisfies Record<string, Omit<Stat<string>, "id" | "value"> & { title: string; match: (s: StaffMember) => boolean }>
 type Filter = keyof typeof FILTERS
 
+/** Everything about a person, only to read. */
+function ViewDialog({ person, branches, leave, choices, onEdit, onClose }: { person: StaffMember; branches: Branch[]; leave?: StaffLeave; choices: StaffChoices; onEdit: () => void; onClose: () => void }) {
+  const treats = seesPatients(person)
+  const hours = hoursLines(weekOfHours(person.hours))
+  const treatments = choices.treatments.filter((t) => person.treatmentIds.includes(t.id)).map((t) => t.name)
+  const details = [
+    ["Status", STATUS_LABELS[person.status] + (leave ? `, away till ${formatDateShort(leave.to)}` : "")],
+    [person.branchIds.length > 1 ? "Branches" : "Branch", branches.filter((b) => person.branchIds.includes(b.id)).map((b) => b.name).join(", ") || person.branch],
+    ["Mobile", showMobile(person.mobile)],
+    ["Email", person.email],
+    ["Speciality", person.speciality],
+    ["Qualification", person.qualification],
+    ["Experience", person.experienceYears == null ? "" : `${person.experienceYears} ${person.experienceYears === 1 ? "year" : "years"}`],
+    ...(person.kind === "Doctor" ? [["Consultation fee", person.consultFee == null ? "" : formatINR(person.consultFee)]] : []),
+    ...(treats ? [["Treatments", treatments.join(", ")]] : []),
+  ]
+  return (
+    <FormDialog className="sm:max-w-lg" icon={person.kind === "Doctor" ? Stethoscope : UserRound} title={person.name} description={person.role} submit="Edit" onSubmit={onEdit} onClose={onClose}>
+      <dl className="divide-y rounded-xl border text-[13px]">
+        {details.map(([label, value]) => (
+          <div key={label} className="flex gap-3 px-3 py-2">
+            <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 flex-1 break-words">{value || "Not added"}</dd>
+          </div>
+        ))}
+        <div className="flex gap-3 px-3 py-2">
+          <dt className="w-28 shrink-0 text-muted-foreground">Working hours</dt>
+          <dd className="min-w-0 flex-1 space-y-0.5">
+            {hours.map(({ days, shift }) => (
+              <p key={days}>{`${days}: ${shiftText(shift)}${treats && shift ? `, ${VISIT_MODES[modeOf(shift)].toLowerCase()}` : ""}`}</p>
+            ))}
+          </dd>
+        </div>
+      </dl>
+    </FormDialog>
+  )
+}
+
+function DeleteDialog({ person, onClose }: { person: StaffMember; onClose: () => void }) {
+  return (
+    <FormDialog
+      className="sm:max-w-md"
+      icon={Trash2}
+      title={`Delete ${person.name}?`}
+      description="They leave the list and every branch"
+      submit="Delete"
+      onClose={onClose}
+      onSubmit={async () => {
+        await change(api.staff.remove({ id: person.id }), staffList, leaveList, branchList)
+        toast.success(`${person.name} deleted`)
+        onClose()
+      }}
+    >
+      <p className="text-[13px] text-muted-foreground">This cannot be undone. Old visits and bills stay.{works(person) && " If they only stopped working here, set the status to Inactive under Edit instead."}</p>
+    </FormDialog>
+  )
+}
+
+type Open = { add: RoleKind } | { view: StaffMember } | { edit: StaffMember } | { remove: StaffMember }
+
 export function StaffModule() {
-  const { branch } = useBranch()
-  const { staff, leaves } = useClinicSetup()
-  const { access } = useClinicSettings()
-  const [dialog, setDialog] = useState<{ person?: Staff; role?: Role; permissions?: boolean } | null>(null)
+  const staffNow = useShared(staffList)
+  const leavesNow = useShared(leaveList)
+  const choicesNow = useShared(staffChoices)
+  const branchesNow = useShared(branchList)
+  const [dialog, setDialog] = useState<Open | null>(null)
   const [filter, setFilter] = useState<Filter>("everyone")
-  const [leaveOpen, setLeaveOpen] = useState(false)
-  const router = useRouter()
-  const isOwner = useCurrentUser().role === "super_admin"
-  const roleName = useRoleName()
-  // The access of a user is set under User management.
-  const openAccess = useCallback(
-    (person: Row) => {
-      if (person.role !== "user") setDialog({ person, permissions: true })
-      else if (isOwner) router.push(`/super-admin/clinic-users?id=${person.id}`)
-      else toast("Only the super admin can change the access of a user")
-    },
-    [isOwner, router]
-  )
+  const close = () => setDialog(null)
 
+  const waiting = [staffNow, leavesNow, choicesNow, branchesNow]
+  const [staff, marked, choices, branches] = [staffNow.data, leavesNow.data, choicesNow.data, branchesNow.data]
+  if (!staff || !marked || !choices || !branches)
+    return <Unready title="Practice staff" problem={waiting.find((w) => w.problem)?.problem} retry={() => [staffList, leaveList, staffChoices, branchList].forEach((list) => void list.reload())} />
 
-  const rows = useMemo<Row[]>(
-    () =>
-      inBranch(staff, branch)
-        .filter((s) => s.role !== "super_admin")
-        .map((s) => {
-          const n = Number(s.id.slice(3))
-          // Sample sign-in times; people added now have not signed in yet.
-          const lastSeen = Number.isNaN(n) ? "Never" : n % 4 ? `${n % 4 === 1 ? "Today" : formatDateShort(addDays(TODAY, 1 - (n % 4)))}, ${formatTime(`${String(8 + (n % 4)).padStart(2, "0")}:${String((n * 7) % 60).padStart(2, "0")}`)}` : formatDateShort(addDays(TODAY, -4))
-          return { ...s, access: accessOf(s, access), userRole: s.role === "user" ? roleName(s) : undefined, lastSeen, awayTill: leaves.find((l) => l.staffId === s.id && l.from <= TODAY && TODAY <= l.to)?.to }
-        }),
-    [staff, leaves, branch, access, roleName]
-  )
-  const away = leaves.filter((l) => l.to >= TODAY && rows.some((r) => r.id === l.staffId)).length
-  const shown = useMemo(() => rows.filter(FILTERS[filter].match), [rows, filter])
-
-  const columnDefs = useMemo<ColDef<Row>[]>(
-    () => [
-      { field: "name", minWidth: 215, flex: 1.6, pinned: "left", cellRenderer: NameCell, getQuickFilterText: (p) => `${p.data.name} ${p.data.speciality ?? ""} ${ROLE_LABELS[p.data.role]}` },
-      { field: "role", valueFormatter: (p) => ROLE_LABELS[p.value], hide: true, context: { exportHidden: true } },
-      { field: "branchId", headerName: "Branch", valueFormatter: (p) => branchName(p.value), hide: !isSeveral(branch), minWidth: 122 },
-      { field: "phone", headerName: "Mobile", minWidth: 148 },
-      { colId: "hours", headerName: "Working hours", valueGetter: (p) => p.data && hoursText(p.data), cellRenderer: HoursCell, tooltipValueGetter: (p) => p.data && hoursText(p.data), minWidth: 125 },
-      { headerName: "Access", valueGetter: (p) => p.data && (p.data.userRole ?? (p.data.access.login ? presetOf(p.data.access.levels) : "No access")), cellRenderer: AccessCell, minWidth: 130 },
-      { field: "lastSeen", headerName: "Last active", minWidth: 145, sortable: false },
-      { headerName: "Alerts", hide: isSeveral(branch), valueGetter: (p) => (p.data && alertText(p.data) !== "Off" ? `${alertText(p.data)[0]} on` : "Off"), minWidth: 90, headerTooltip: "How many kinds of messages they get: bookings, the day's schedule, chats", tooltipValueGetter: (p) => p.data && alertText(p.data) },
-      { field: "status", cellRenderer: StatusCell, minWidth: 95 },
-      {
-        colId: "view",
-        headerName: "",
-        pinned: "right",
-        width: 96,
-        minWidth: 96,
-        flex: 0,
-        sortable: false,
-        resizable: false,
-        cellRenderer: ({ data }: ICellRendererParams<Row>) =>
-          data && (
-            <div className="flex h-full items-center gap-1.5">
-              <Button variant="ghost" size="icon-sm" className="bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground" title="Permissions and alerts" aria-label={`Permissions of ${data.name}`} onClick={() => openAccess(data)}>
-                <ShieldCheck />
-              </Button>
-              <Button variant="ghost" size="icon-sm" className="bg-muted" title="Edit details and working hours" aria-label={`Edit ${data.name}`} onClick={() => setDialog({ person: data })}>
-                <Pencil />
-              </Button>
-            </div>
-          ),
-      },
-    ],
-    [branch, openAccess]
-  )
-  // The row carries its access too; dialogs save only the person.
-  const person = staff.find((s) => s.id === dialog?.person?.id)
-
+  const hasLeft = staff.some((s) => !works(s))
+  const shown = filter === "left" && !hasLeft ? "everyone" : filter
+  const { title, match } = FILTERS[shown]
+  const leaves = leavesOf(marked, staff)
+  const awayNow = (id: string) => leaves.find((l) => l.person.id === id && l.when === "now")
   return (
     <OneScreen title="Practice staff">
       <div className="flex shrink-0 flex-wrap items-center gap-3">
-        <StatStrip label="Show" value={filter} onChange={setFilter} stats={(Object.keys(FILTERS) as Filter[]).map((id) => ({ ...FILTERS[id], id, value: rows.filter(FILTERS[id].match).length }))} />
-        <BigButton icon={UserPlus} onClick={() => setDialog({ role: "receptionist" })}>
+        <StatStrip label="Show" value={shown} onChange={setFilter} stats={(Object.keys(FILTERS) as Filter[]).filter((id) => id !== "left" || hasLeft).map((id) => ({ ...FILTERS[id], id, value: staff.filter(FILTERS[id].match).length }))} />
+        <BigButton icon={UserPlus} onClick={() => setDialog({ add: "Other" })}>
           Add staff
         </BigButton>
-        <BigButton main icon={Stethoscope} onClick={() => setDialog({ role: "doctor" })}>
+        <BigButton main icon={Stethoscope} onClick={() => setDialog({ add: "Doctor" })}>
           Add doctor
         </BigButton>
       </div>
-      <DataGrid fill gridOptions={GRID} rowData={shown} columnDefs={columnDefs} exportName="staff" toolbar={
-          <Button variant="outline" size="sm" title="Mark someone away, or see who is on leave" onClick={() => setLeaveOpen(true)}>
-            <CalendarOff /> Leave{away > 0 && ` (${away})`}
-          </Button>
-        } searchPlaceholder="Search name, role or speciality…" onRowClicked={openAccess} />
-      {dialog && (dialog.permissions && person ? <AccessDialog person={person} onClose={() => setDialog(null)} /> : <StaffDialog person={person} role={dialog.role} onClose={() => setDialog(null)} />)}
-      {leaveOpen && <LeaveDialog people={rows.filter((r) => r.status !== "Inactive")} onClose={() => setLeaveOpen(false)} />}
+      <LeaveBar leaves={leaves} />
+      <BranchBoard
+        title={title}
+        words={["person", "people"]}
+        branches={branches}
+        items={staff.filter(match).map((s) => {
+          const leave = awayNow(s.id)
+          return {
+            id: s.id,
+            name: s.name,
+            sub: s.role,
+            avatar: { text: initials(s.name), tone: s.kind === "Doctor" ? "sky" : "teal" },
+            branchIds: works(s) ? s.branchIds : [],
+            needsOne: true,
+            onlyOne: s.kind !== "Doctor",
+            locked: works(s) ? undefined : "Inactive",
+            note: leave && `On leave till ${formatDateShort(leave.to)}`,
+          }
+        })}
+        onSet={(inBranchRequest) => change(api.staff.setInBranch({ inBranchRequest }), staffList)}
+        actions={({ id, name }) => {
+          const person = staff.find((s) => s.id === id)!
+          return (
+            <>
+              <Button variant="ghost" size="icon-xs" title="View" aria-label={`View ${name}`} onClick={() => setDialog({ view: person })}>
+                <Eye />
+              </Button>
+              <Button variant="ghost" size="icon-xs" title="Edit" aria-label={`Edit ${name}`} onClick={() => setDialog({ edit: person })}>
+                <Pencil />
+              </Button>
+              <Button variant="ghost" size="icon-xs" className="hover:text-destructive" title="Delete" aria-label={`Delete ${name}`} onClick={() => setDialog({ remove: person })}>
+                <Trash2 />
+              </Button>
+            </>
+          )
+        }}
+      />
+      {dialog && "view" in dialog && <ViewDialog person={dialog.view} branches={branches} leave={awayNow(dialog.view.id)} choices={choices} onEdit={() => setDialog({ edit: dialog.view })} onClose={close} />}
+      {dialog && ("edit" in dialog || "add" in dialog) && <StaffDialog person={"edit" in dialog ? dialog.edit : undefined} kind={"add" in dialog ? dialog.add : undefined} choices={choices} branches={branches} people={staff} onClose={close} />}
+      {dialog && "remove" in dialog && <DeleteDialog person={dialog.remove} onClose={close} />}
     </OneScreen>
   )
 }

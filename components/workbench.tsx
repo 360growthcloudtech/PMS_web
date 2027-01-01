@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 /** On a desktop the page is exactly one screen, and its parts scroll inside. */
 export function OneScreen({ title, wide, children }: { title: string; /** Three columns: they need a wide screen, below it the page scrolls. */ wide?: boolean; children: React.ReactNode }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-3 md:-my-2", wide ? "xl:h-[calc(100dvh-6.5rem)] xl:min-h-[440px]" : "lg:h-[calc(100dvh-6.5rem)] lg:min-h-[440px]")}>
+    <div className={cn("flex min-w-0 flex-col gap-3 md:-my-2", wide ? "xl:h-[calc(100dvh-6.5rem-var(--sub-header,0px))] xl:min-h-[440px]" : "lg:h-[calc(100dvh-6.5rem-var(--sub-header,0px))] lg:min-h-[440px]")}>
       <h1 className="sr-only">{title}</h1>
       {children}
     </div>
@@ -31,6 +31,16 @@ export const TONES = {
   teal: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
 }
 
+/** A picture, or an icon on its colour while there is none. */
+function Face({ icon: Icon, tone, photo, className }: { icon: LucideIcon; tone: keyof typeof TONES; photo?: string; className?: string }) {
+  return (
+    <span className={cn("grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg", TONES[tone], className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- comes from the photo storage, already small */}
+      {photo ? <img src={photo} alt="" loading="lazy" className="size-full object-cover" /> : <Icon className="size-4" aria-hidden />}
+    </span>
+  )
+}
+
 export interface Stat<T extends string> {
   id: T
   label: string
@@ -38,18 +48,18 @@ export interface Stat<T extends string> {
   hint: string
   icon: LucideIcon
   tone: keyof typeof TONES
+  /** Shown in place of the icon. */
+  photo?: string
   /** Makes the tile a searchable list of these instead of a filter itself. */
   more?: Stat<T>[]
 }
 
 const tileClass = (on: boolean) => cn("flex h-11 min-w-28 flex-1 items-center gap-2 rounded-xl px-2 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset", on && "bg-primary/10 ring-1 ring-primary/40 ring-inset hover:bg-primary/10")
 
-function TileBody<T extends string>({ stat: { icon: Icon, tone, value, label } }: { stat: Stat<T> }) {
+function TileBody<T extends string>({ stat: { icon, tone, photo, value, label } }: { stat: Stat<T> }) {
   return (
     <>
-      <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", TONES[tone])}>
-        <Icon className="size-4" aria-hidden />
-      </span>
+      <Face icon={icon} tone={tone} photo={photo} />
       <span className="min-w-0">
         <span className="block text-base leading-tight font-semibold tabular-nums">{value}</span>
         <span className="block truncate text-xs text-muted-foreground">{label}</span>
@@ -76,7 +86,7 @@ function MoreTile<T extends string>({ stat, value, onChange }: { stat: Stat<T>; 
           <CommandList>
             <CommandEmpty>Nothing found</CommandEmpty>
             <CommandGroup>
-              {stat.more!.map(({ id, label, value: count, icon: Icon, tone }) => (
+              {stat.more!.map(({ id, label, value: count, icon, tone, photo }) => (
                 <CommandItem
                   key={id}
                   value={label}
@@ -86,9 +96,7 @@ function MoreTile<T extends string>({ stat, value, onChange }: { stat: Stat<T>; 
                     setOpen(false)
                   }}
                 >
-                  <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", TONES[tone])}>
-                    <Icon className="size-3.5" aria-hidden />
-                  </span>
+                  <Face icon={icon} tone={tone} photo={photo} className="size-7" />
                   <span className="min-w-0 flex-1 truncate">{label}</span>
                   <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
                 </CommandItem>
@@ -141,15 +149,11 @@ export function BigButton({ icon: Icon, main, children, onClick }: { icon: Lucid
 }
 
 /** A card with a fixed header (and footer) whose content scrolls. */
-export function Pane({ icon: Icon, tone = "blue", title, note, actions, footer, className, bodyClassName, children }: { icon?: LucideIcon; tone?: keyof typeof TONES; title: React.ReactNode; note?: React.ReactNode; actions?: React.ReactNode; footer?: React.ReactNode; className?: string; bodyClassName?: string; children: React.ReactNode }) {
+export function Pane({ icon, tone = "blue", photo, title, note, actions, footer, className, bodyClassName, children }: { icon?: LucideIcon; tone?: keyof typeof TONES; /** Shown in place of the icon, a little bigger. */ photo?: string; title: React.ReactNode; note?: React.ReactNode; actions?: React.ReactNode; footer?: React.ReactNode; className?: string; bodyClassName?: string; children: React.ReactNode }) {
   return (
     <section className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card shadow-xs", className)}>
       <header className="flex min-h-13 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b px-3 py-2">
-        {Icon && (
-          <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", TONES[tone])}>
-            <Icon className="size-4" aria-hidden />
-          </span>
-        )}
+        {icon && <Face icon={icon} tone={tone} photo={photo} className={photo && "size-11"} />}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm leading-tight font-semibold">{title}</h2>
           {note && <p className="truncate text-xs text-muted-foreground">{note}</p>}
@@ -236,16 +240,16 @@ export function useDrafts<T extends { id: string }>(saved: T[]) {
   }
 }
 
-export function SaveBar({ dirty, problem, idle, onSave, onDiscard }: { dirty: boolean; problem?: string; idle: string; onSave: () => void; onDiscard: () => void }) {
+export function SaveBar({ dirty, busy, problem, idle, onSave, onDiscard }: { dirty: boolean; /** Being saved right now. */ busy?: boolean; problem?: string; idle: string; onSave: () => void; onDiscard: () => void }) {
   return (
     <>
       <p className="min-w-0 flex-1 text-xs text-muted-foreground" aria-live="polite">
         {dirty ? problem || "You have unsaved changes" : idle}
       </p>
-      <Button variant="outline" size="sm" className="text-[13px]!" disabled={!dirty} onClick={onDiscard}>
+      <Button variant="outline" size="sm" className="text-[13px]!" disabled={!dirty || busy} onClick={onDiscard}>
         Discard
       </Button>
-      <Button size="sm" className="text-[13px]!" disabled={!dirty || !!problem} onClick={onSave}>
+      <Button size="sm" className="text-[13px]!" disabled={!dirty || busy || !!problem} onClick={onSave}>
         Save changes
       </Button>
     </>

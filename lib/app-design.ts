@@ -73,7 +73,7 @@ export interface KindSpec {
   hint: string
   fields: Field[]
   /** Its cards, when it has any. `fixed`: they can be hidden but not added or deleted. */
-  item?: { one: string; many: string; fields: Field[]; fixed?: boolean; /** Can be filled in from the pricing catalog. */ catalog?: boolean }
+  item?: { one: string; many: string; fields: Field[]; fixed?: boolean; /** Can be filled in from the treatments. */ catalog?: boolean }
   /** Always first or last, so it cannot be moved. */
   pinned?: boolean
   /** Cannot be hidden. */

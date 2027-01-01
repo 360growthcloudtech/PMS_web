@@ -26,6 +26,10 @@ import { usePatients } from "@/components/use-patients"
 import { inBranch, inFilter, notifications } from "@/lib/data"
 import { pagesOf, type PortalConfig } from "@/lib/navigation"
 
+/** Pages with the real data of the clinic. What the header still has as sample data, its branches, patients and notifications, is not shown on them. */
+const REAL_PAGES = ["branches", "rooms", "staff", "treatments", "categories", "package-catalog", "consent-forms", "settings"].map((page) => `/super-admin/${page}`)
+const useIsReal = () => REAL_PAGES.includes(usePathname())
+
 function PageTitle({ portal }: { portal: PortalConfig }) {
   const pathname = usePathname()
   const items = pagesOf(portal)
@@ -36,15 +40,17 @@ function PageTitle({ portal }: { portal: PortalConfig }) {
 }
 
 function BranchSwitcher() {
+  const isReal = useIsReal()
   const { branch, setBranch, branchList, home } = useBranch()
   // A doctor works in one branch and sees only their own patients.
   const isDoctor = useCurrentUser().role === "doctor"
-  if (isDoctor) return null
+  if (isDoctor || isReal) return null
   return <BranchScopeSelect className="w-52 max-sm:hidden" value={branch} onChange={setBranch} groups within={home} branches={home === "all" ? branchList.filter((b) => b.status === "Active") : branchList} />
 }
 
 function GlobalSearch({ portal }: { portal: PortalConfig }) {
   const { levels } = useCurrentUser()
+  const pagesOnly = useIsReal() || (!!levels && levels.patients !== "edit")
   const [open, setOpen] = useState(false)
   const router = useRouter()
   const { branch } = useBranch()
@@ -70,18 +76,22 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
         onClick={() => setOpen(true)}
       >
         <Search />
-        <span className="max-md:hidden">{levels && levels.patients !== "edit" ? "Search pages…" : "Search patients, pages…"}</span>
+        <span className="max-md:hidden">{pagesOnly ? "Search pages…" : "Search patients, pages…"}</span>
         <kbd className="ml-auto rounded border bg-muted px-1.5 font-mono text-[10px] max-md:hidden">⌘K</kbd>
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Search patients and pages">
         <Command>
-          <CommandInput placeholder="Type a name, UHID, phone or page…" />
+          <CommandInput placeholder={pagesOnly ? "Type a page…" : "Type a name, UHID, phone or page…"} />
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             <CommandGroup heading="Pages">
-              {pagesOf(portal).map((item) => (
+              {pagesOf(portal).map((item) => {
+                // Two pages may have the same name, such as the packages sold and those for sale.
+                const within = portal.nav.flatMap((g) => g.items).find((i) => i.children?.includes(item))?.title
+                return (
                   <CommandItem
                     key={item.href}
+                    value={`${item.title} ${within ?? ""}`}
                     onSelect={() => {
                       setOpen(false)
                       router.push(item.href)
@@ -89,12 +99,14 @@ function GlobalSearch({ portal }: { portal: PortalConfig }) {
                   >
                     <item.icon />
                     {item.title}
+                    {within && <span className="ml-auto text-xs text-muted-foreground">{within}</span>}
                   </CommandItem>
-              ))}
+                )
+              })}
             </CommandGroup>
             <CommandGroup heading="Patients">
               {/* The search opens the full chart. */}
-              {(levels && levels.patients !== "edit" ? [] : inBranch(patients, branch))
+              {(pagesOnly ? [] : inBranch(patients, branch))
                 .slice(0, 60)
                 .map((p) => (
                   <CommandItem
@@ -228,6 +240,7 @@ function LiveClock() {
 }
 
 export function SiteHeader({ portal }: { portal: PortalConfig }) {
+  const isReal = useIsReal()
   return (
     <header className="print:hidden sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b border-[#2D5F9A]/25 bg-[#DCEAF6]/95 px-4 backdrop-blur-md dark:border-[#6BC3B6]/20 dark:bg-[#132238]/95">
       {/* On phones this is the only way to open the navigation. */}
@@ -241,7 +254,7 @@ export function SiteHeader({ portal }: { portal: PortalConfig }) {
         <LiveClock />
         <GlobalSearch portal={portal} />
         <BranchSwitcher />
-        <Notifications portal={portal} />
+        {!isReal && <Notifications portal={portal} />}
       </div>
     </header>
   )

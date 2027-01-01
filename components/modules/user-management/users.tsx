@@ -17,7 +17,7 @@ import { BigButton, OneScreen, Pane, SaveBar, StatStrip, useDrafts } from "@/com
 import { ZONES } from "@/lib/data"
 import { initials } from "@/lib/format"
 import { HOME, type UserPlace, type UserSetup } from "@/lib/user-access"
-import { signIn } from "@/lib/session"
+import { viewAs } from "@/lib/session"
 import type { Branch, Staff, Zone } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -137,11 +137,10 @@ export function ClinicUsersModule() {
                     variant="outline"
                     size="sm"
                     className="text-[13px]!"
-                    title="For the demo: signs you in as this user. To come back, log out and sign in with your own email."
+                    title="Shows the portal as this user sees it"
                     onClick={() => {
-                      signIn(person.id)
+                      viewAs(person.id)
                       router.push(HOME)
-                      toast(`You now see the screens of ${person.name}`, { description: "To come back, log out and sign in with your own email." })
                     }}
                   >
                     <Eye /> See their screens
